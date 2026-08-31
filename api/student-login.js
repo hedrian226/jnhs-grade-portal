@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { secureHashEqual, studentAccessHash, studentAuthEmail } from "./_lib/student-credentials.js";
+import { encryptStudentPin, secureHashEqual, studentAccessHash, studentAuthEmail } from "./_lib/student-credentials.js";
 
 const MAX_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
@@ -18,7 +18,7 @@ export default async function handler(request, response) {
   if (!studentNumber || studentNumber.length > 64 || !/^\d{6}$/.test(pin)) return response.status(400).json({ error: "Enter the Student ID/LRN and 6-digit PIN." });
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: profile, error: profileError } = await admin.from("profiles")
-    .select("id,active,student_access_hash,failed_login_attempts,locked_until")
+    .select("id,active,student_access_hash,student_pin_ciphertext,failed_login_attempts,locked_until")
     .eq("student_number", studentNumber).eq("role", "student").maybeSingle();
   if (profileError) return response.status(500).json({ error: "Student login could not be verified." });
   if (!profile || !profile.active) return response.status(401).json({ error: "The Student ID/LRN or PIN is incorrect." });
@@ -48,7 +48,9 @@ export default async function handler(request, response) {
     }
     return response.status(401).json({ error: shouldLock ? `Too many failed attempts. This account is locked for ${LOCK_MINUTES} minutes.` : "The Student ID/LRN or PIN is incorrect." });
   }
-  const { error: resetError } = await admin.from("profiles").update({ failed_login_attempts: 0, locked_until: null, last_login_at: new Date().toISOString() }).eq("id", profile.id);
+  const successfulLoginUpdate = { failed_login_attempts: 0, locked_until: null, last_login_at: new Date().toISOString() };
+  if (!profile.student_pin_ciphertext) successfulLoginUpdate.student_pin_ciphertext = encryptStudentPin(pin, pinSecret);
+  const { error: resetError } = await admin.from("profiles").update(successfulLoginUpdate).eq("id", profile.id);
   if (resetError) return response.status(500).json({ error: "Student login could not be verified." });
   const email = studentAuthEmail(studentNumber);
   const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({ type: "magiclink", email });

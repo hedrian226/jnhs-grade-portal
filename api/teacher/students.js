@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { generateStudentPin, studentAccessHash, studentAuthEmail } from "../_lib/student-credentials.js";
+import { decryptStudentPin, encryptStudentPin, generateStudentPin, studentAccessHash, studentAuthEmail } from "../_lib/student-credentials.js";
 
 export const config = { maxDuration: 60 };
 
@@ -36,6 +36,7 @@ async function resetStudentPin(admin, target, pinSecret) {
   const generatedPin = generateStudentPin();
   const { error } = await admin.from("profiles").update({
     student_access_hash: studentAccessHash(target.student_number, generatedPin, pinSecret),
+    student_pin_ciphertext: encryptStudentPin(generatedPin, pinSecret),
     failed_login_attempts: 0,
     locked_until: null
   }).eq("id", target.id);
@@ -103,6 +104,7 @@ async function createOrEnrollStudent(admin, actor, input, pinSecret) {
       email: null,
       student_number: studentNumber,
       student_access_hash: studentAccessHash(studentNumber, generatedPin, pinSecret),
+      student_pin_ciphertext: encryptStudentPin(generatedPin, pinSecret),
       active: true,
       must_change_password: false,
       failed_login_attempts: 0,
@@ -150,7 +152,7 @@ export default async function handler(request, response) {
       await logEvent(admin, actor, "student_pin_reset", target.id, { login: target.student_number });
       return response.status(200).json({ credential });
     }
-    if (action === "reset_section_student_pins") {
+    if (action === "export_section_student_pins") {
       const sectionId = clean(request.body?.sectionId);
       if (!sectionId) return response.status(400).json({ error: "Choose one of your sections first." });
       const section = await ownedSection(admin, actor.id, sectionId);
@@ -162,39 +164,47 @@ export default async function handler(request, response) {
       if (enrollmentError) throw enrollmentError;
       const studentIds = [...new Set((enrollmentRows || []).map(item => item.student_id).filter(Boolean))];
       if (!studentIds.length) return response.status(400).json({ error: "This section has no enrolled students." });
-      if (studentIds.length > 100) return response.status(400).json({ error: "Create PIN lists for no more than 100 students at a time." });
+      if (studentIds.length > 100) return response.status(400).json({ error: "Export PIN lists for no more than 100 students at a time." });
 
       const { data: studentRows, error: studentError } = await admin.from("profiles")
-        .select("id,role,full_name,student_number,active,created_by")
+        .select("id,role,full_name,student_number,student_pin_ciphertext,active,created_by")
         .in("id", studentIds);
       if (studentError) throw studentError;
       const ownedStudents = (studentRows || []).filter(item => item.role === "student" && item.active && item.created_by === actor.id);
       const skipped = studentIds.length - ownedStudents.length;
-      if (!ownedStudents.length) return response.status(403).json({ error: "None of these student accounts were created by you. Only the creating teacher can generate their new PINs." });
+      if (!ownedStudents.length) return response.status(403).json({ error: "None of these student accounts were created by you. Only the creating teacher can export their PINs." });
 
       const credentials = [];
-      const failures = [];
-      for (let offset = 0; offset < ownedStudents.length; offset += 10) {
-        const batch = ownedStudents.slice(offset, offset + 10);
-        const batchResults = await Promise.allSettled(batch.map(target => resetStudentPin(admin, target, pinSecret)));
-        batchResults.forEach((result, index) => {
-          if (result.status === "fulfilled") credentials.push({ ...result.value, section: section.name, schoolYear: section.school_year });
-          else failures.push({ id: batch[index].id, name: batch[index].full_name });
-        });
+      let unavailable = 0;
+      for (const target of ownedStudents) {
+        if (!target.student_pin_ciphertext) { unavailable += 1; continue; }
+        try {
+          credentials.push({
+            status: "existing",
+            id: target.id,
+            role: "student",
+            fullName: target.full_name,
+            login: target.student_number,
+            studentPin: decryptStudentPin(target.student_pin_ciphertext, pinSecret),
+            section: section.name,
+            schoolYear: section.school_year
+          });
+        } catch {
+          unavailable += 1;
+        }
       }
-      if (credentials.length) {
-        await admin.from("audit_logs").insert(credentials.map(item => ({
-          actor_id: actor.id,
-          action: "section_student_pin_reset",
-          entity_type: "profile",
-          entity_id: item.id,
-          details: { login: item.login, section: section.name, school_year: section.school_year }
-        })));
-      }
+      if (!credentials.length) return response.status(409).json({ error: "No existing PINs are available yet. For an old account, let the student sign in successfully once or reset its PIN once; after that, it can be exported without changing again." });
+      await admin.from("audit_logs").insert({
+        actor_id: actor.id,
+        action: "section_student_pins_exported",
+        entity_type: "section",
+        entity_id: section.id,
+        details: { section: section.name, school_year: section.school_year, exported: credentials.length, unavailable, skipped }
+      });
       return response.status(200).json({
         credentials,
         skipped,
-        failed: failures.length,
+        unavailable,
         section: { id: section.id, name: section.name, schoolYear: section.school_year }
       });
     }

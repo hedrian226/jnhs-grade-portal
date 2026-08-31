@@ -46,9 +46,9 @@ function enrollmentsForAssignment(assignmentId) {
 
 function renderDashboard() {
   const studentIds = new Set(enrollments.map(item => item.student_id));
-  $("#statSections").textContent = String(sections.length);
-  $("#statSubjects").textContent = String(subjects.length);
+  $("#statClasses").textContent = String(assignments.length);
   $("#statEnrolled").textContent = String(studentIds.size);
+  $("#statDraft").textContent = String(grades.filter(item => item.status === "draft").length);
   $("#statPublished").textContent = String(grades.filter(item => item.status === "published").length);
   const container = $("#dashboardAssignments"); container.replaceChildren();
   assignments.forEach(assignment => {
@@ -57,14 +57,12 @@ function renderDashboard() {
     item.append(el("strong", { text: classLabel(assignment) }), el("span", { text: `${assignment.school_year} · ${count} enrolled student${count === 1 ? "" : "s"}` }));
     container.append(item);
   });
-  if (!assignments.length) container.append(el("div", { className: "empty", text: "No class & subject yet. Follow Steps 1, 2 and 3." }));
+  if (!assignments.length) container.append(el("div", { className: "empty", text: "No classes yet. Add your first class in Step 1." }));
 
   const nextAction = $("#teacherNextAction");
-  let next = { view: "classes", text: "Step 1: Add a section", context: "Start with Step 1: add your first section." };
-  if (sections.length && !subjects.length) next = { view: "classes", text: "Step 2: Add a subject", context: "Your section is ready. Continue to Step 2." };
-  else if (sections.length && subjects.length && !assignments.length) next = { view: "classes", text: "Step 3: Connect them", context: "Your section and subject are ready. Connect them in Step 3." };
-  else if (assignments.length && !enrollments.length) next = { view: "enrollment", text: "Step 4: Add students", context: `${assignments.length === 1 ? "1 class & subject is" : `${assignments.length} classes & subjects are`} ready. Add students next.` };
-  else if (assignments.length && enrollments.length) next = { view: "gradebook", text: "Step 5: Add grades", context: `${assignments.length === 1 ? "1 class & subject is" : `${assignments.length} classes & subjects are`} ready with ${studentIds.size} student${studentIds.size === 1 ? "" : "s"}.` };
+  let next = { view: "classes", text: "Step 1: Add a class", context: "Start by adding your first class." };
+  if (assignments.length && !enrollments.length) next = { view: "enrollment", text: "Step 2: Add students", context: `${assignments.length === 1 ? "Your class is" : `${assignments.length} classes are`} ready. Add students next.` };
+  else if (assignments.length && enrollments.length) next = { view: "gradebook", text: "Step 3: Add grades", context: `${assignments.length === 1 ? "Your class is" : `${assignments.length} classes are`} ready with ${studentIds.size} student${studentIds.size === 1 ? "" : "s"}.` };
   nextAction.dataset.go = next.view;
   nextAction.textContent = next.text;
   $("#dashboardContext").textContent = next.context;
@@ -76,66 +74,47 @@ function actionButton(text, action, id, danger = false) {
   return button;
 }
 
-function renderAssignmentSubjects() {
-  const select = $("#assignmentSubject");
-  const current = select.value;
-  const section = sections.find(item => item.id === $("#assignmentSection").value);
-  const matching = section ? subjects.filter(item => normalize(item.grade_level) === normalize(section.grade_level)) : [];
-  const placeholder = !section ? "Choose a section first" : matching.length ? "Select your subject" : `No subjects for ${section.grade_level}`;
-  setOptions(select, matching, { label: item => `${item.code} · ${item.name}`, placeholder, selected: current });
-}
-
 function renderClassSetup() {
-  const sectionsBody = $("#sectionsBody"); sectionsBody.replaceChildren();
-  sections.forEach(section => {
-    const row = el("tr");
-    const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-section", section.id, true));
-    row.append(setCellLabel(el("td", { text: section.name }), "Section"), setCellLabel(el("td", { text: section.grade_level }), "Grade"), setCellLabel(el("td", { text: section.school_year }), "School year"), action);
-    sectionsBody.append(row);
-  });
-  $("#sectionsEmpty").classList.toggle("hidden", sections.length > 0);
-
-  const subjectsBody = $("#subjectsBody"); subjectsBody.replaceChildren();
-  subjects.forEach(subject => {
-    const row = el("tr");
-    const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-subject", subject.id, true));
-    row.append(setCellLabel(el("td", { text: subject.code }), "Code"), setCellLabel(el("td", { text: subject.name }), "Subject"), setCellLabel(el("td", { text: subject.grade_level }), "Grade"), action);
-    subjectsBody.append(row);
-  });
-  $("#subjectsEmpty").classList.toggle("hidden", subjects.length > 0);
-
-  const selectedSection = $("#assignmentSection").value;
-  setOptions($("#assignmentSection"), sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "Select your section", selected: selectedSection });
-  renderAssignmentSubjects();
   const body = $("#assignmentsBody"); body.replaceChildren();
   assignments.forEach(assignment => {
     const row = el("tr");
     const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-assignment", assignment.id, true));
-    row.append(setCellLabel(el("td", { text: assignment.section?.name || "—" }), "Section"), setCellLabel(el("td", { text: assignment.subject?.name || "—" }), "Subject"), setCellLabel(el("td", { text: assignment.school_year }), "School year"), action);
+    const subjectLabel = assignment.subject?.code
+      ? `${assignment.subject.name} (${assignment.subject.code})`
+      : assignment.subject?.name || "—";
+    row.append(
+      setCellLabel(el("td", { text: assignment.section?.name || "—" }), "Section"),
+      setCellLabel(el("td", { text: assignment.section?.grade_level || assignment.subject?.grade_level || "—" }), "Grade"),
+      setCellLabel(el("td", { text: subjectLabel }), "Subject"),
+      setCellLabel(el("td", { text: assignment.school_year }), "School year"),
+      action
+    );
     body.append(row);
   });
   $("#assignmentsEmpty").classList.toggle("hidden", assignments.length > 0);
 }
 
 function renderEnrollment() {
+  const assignedSectionIds = new Set(assignments.map(item => item.section_id));
+  const classSections = sections.filter(item => assignedSectionIds.has(item.id));
   for (const selector of ["#createStudentSection", "#enrollmentSection", "#studentImportSection"]) {
     const select = $(selector);
     const current = select.value;
-    setOptions(select, sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "Select your section", selected: current });
+    setOptions(select, classSections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "Select your section", selected: current });
   }
   const listFilter = $("#enrollmentListSection");
   const currentFilter = listFilter.value;
-  setOptions(listFilter, sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "All my sections", selected: currentFilter });
+  setOptions(listFilter, classSections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "All my sections", selected: currentFilter });
   const sectionId = listFilter.value;
   const visible = sectionId ? enrollments.filter(item => item.section_id === sectionId) : enrollments;
-  const pinListButton = $("#generateSectionPinList");
+  const pinListButton = $("#exportSectionPinList");
   const teacherOwnedStudents = visible.filter(item => item.student?.created_by === sessionContext.user.id);
   pinListButton.disabled = !sectionId || teacherOwnedStudents.length === 0;
   pinListButton.title = !sectionId
     ? "Select one section first"
     : teacherOwnedStudents.length
-      ? "Generate new PINs and download an Excel list"
-      : "Only the teacher who created a student account can generate its new PIN";
+      ? "Export the students’ existing PINs to an Excel list"
+      : "Only the teacher who created a student account can export its PIN";
   const body = $("#enrollmentsBody"); body.replaceChildren();
   visible.forEach(enrollment => {
     const row = el("tr");
@@ -220,53 +199,41 @@ async function loadData() {
   renderAll();
 }
 
-async function submitSection(event) {
+async function submitClass(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const button = event.submitter;
-  const record = { created_by: sessionContext.user.id, name: clean($("#sectionName").value), grade_level: clean($("#sectionGradeLevel").value), school_year: clean($("#sectionSchoolYear").value), active: true };
-  const errorNode = $("#sectionError"); errorNode.textContent = "";
-  if (!record.name || !record.grade_level || !record.school_year) { errorNode.textContent = "Complete all section fields."; return; }
+  const record = {
+    sectionName: clean($("#classSectionName").value),
+    gradeLevel: clean($("#classGradeLevel").value),
+    schoolYear: clean($("#classSchoolYear").value),
+    subjectName: clean($("#classSubjectName").value),
+    subjectCode: clean($("#classSubjectCode").value).toUpperCase()
+  };
+  const errorNode = $("#classFormError"); errorNode.textContent = "";
+  if (!record.sectionName || !record.gradeLevel || !record.schoolYear || !record.subjectName) {
+    errorNode.textContent = "Complete the section, grade level, school year, and subject name.";
+    return;
+  }
   button.disabled = true;
   try {
-    const { error } = await sessionContext.client.from("sections").upsert(record, { onConflict: "created_by,name,school_year" });
+    const { error } = await sessionContext.client.rpc("create_teacher_class", {
+      p_section_name: record.sectionName,
+      p_grade_level: record.gradeLevel,
+      p_school_year: record.schoolYear,
+      p_subject_name: record.subjectName,
+      p_subject_code: record.subjectCode || null
+    });
     if (error) throw error;
-    form.reset(); $("#sectionSchoolYear").value = suggestedSchoolYear();
-    await loadData(); showToast("Section created.");
-  } catch (error) { errorNode.textContent = error.code === "23505" ? "You already created this section for that school year." : error.message; }
-  finally { button.disabled = false; }
-}
-
-async function submitSubject(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = event.submitter;
-  const record = { created_by: sessionContext.user.id, code: clean($("#subjectCode").value).toUpperCase(), name: clean($("#subjectName").value), grade_level: clean($("#subjectGradeLevel").value), active: true };
-  const errorNode = $("#subjectError"); errorNode.textContent = "";
-  if (!record.code || !record.name || !record.grade_level) { errorNode.textContent = "Complete all subject fields."; return; }
-  button.disabled = true;
-  try {
-    const { error } = await sessionContext.client.from("subjects").upsert(record, { onConflict: "created_by,code" });
-    if (error) throw error;
-    form.reset(); await loadData(); showToast("Subject created.");
-  } catch (error) { errorNode.textContent = error.code === "23505" ? "You already created a subject with this code." : error.message; }
-  finally { button.disabled = false; }
-}
-
-async function submitAssignment(event) {
-  event.preventDefault();
-  const button = event.submitter;
-  const section = sections.find(item => item.id === $("#assignmentSection").value);
-  const subject = subjects.find(item => item.id === $("#assignmentSubject").value);
-  const errorNode = $("#assignmentError"); errorNode.textContent = "";
-  if (!section || !subject) { errorNode.textContent = "Select both a section and subject."; return; }
-  if (normalize(section.grade_level) !== normalize(subject.grade_level)) { errorNode.textContent = "The section and subject grade levels must match."; return; }
-  button.disabled = true;
-  try {
-    const { error } = await sessionContext.client.from("teacher_assignments").upsert({ teacher_id: sessionContext.user.id, section_id: section.id, subject_id: subject.id, school_year: section.school_year, active: true }, { onConflict: "teacher_id,section_id,subject_id,school_year" });
-    if (error) throw error;
-    await loadData(); showToast("Class & subject saved.");
-  } catch (error) { errorNode.textContent = error.code === "23505" ? "This class & subject already exists." : error.message; }
+    form.reset();
+    $("#classSchoolYear").value = suggestedSchoolYear();
+    await loadData();
+    showToast("Class added. You can now add students.");
+  } catch (error) {
+    errorNode.textContent = error.code === "PGRST202"
+      ? "The class setup update is not installed yet. Ask the administrator to run the latest Supabase update."
+      : error.message;
+  }
   finally { button.disabled = false; }
 }
 
@@ -313,8 +280,8 @@ function downloadDisplayedStudentPins() {
   return createWorkbook(rows, "Student PINs", "jnhs-student-pin-list.xlsx");
 }
 
-async function generateSectionPinList() {
-  const button = $("#generateSectionPinList");
+async function exportSectionPinList() {
+  const button = $("#exportSectionPinList");
   const sectionId = $("#enrollmentListSection").value;
   const section = sections.find(item => item.id === sectionId);
   if (!section) { showToast("Select one section first.", "error"); return; }
@@ -322,25 +289,24 @@ async function generateSectionPinList() {
   const ownedCount = rows.filter(item => item.student?.created_by === sessionContext.user.id).length;
   const otherTeacherCount = rows.length - ownedCount;
   if (!ownedCount) { showToast("You did not create any student accounts in this section.", "error"); return; }
-  const warning = `Create a new PIN for ${ownedCount} student${ownedCount === 1 ? "" : "s"} in ${section.name}?\n\nTheir current PINs will immediately stop working. The new PIN list will download as an Excel file.${otherTeacherCount ? `\n\n${otherTeacherCount} student${otherTeacherCount === 1 ? "" : "s"} created by another teacher will be skipped.` : ""}`;
+  const warning = `Export the existing PIN list for ${section.name}?\n\nThis does not change any student PIN. Keep the downloaded Excel file private.${otherTeacherCount ? `\n\n${otherTeacherCount} student${otherTeacherCount === 1 ? "" : "s"} created by another teacher will be skipped.` : ""}`;
   if (!window.confirm(warning)) return;
   const originalText = button.textContent;
   button.disabled = true;
-  button.textContent = "Creating PIN list…";
+  button.textContent = "Exporting PIN list…";
   try {
-    const result = await callTeacherApi({ action: "reset_section_student_pins", sectionId });
+    const result = await callTeacherApi({ action: "export_section_student_pins", sectionId });
     const credentials = result.credentials || [];
-    if (!credentials.length) throw new Error("No new PINs were created.");
+    if (!credentials.length) throw new Error("No existing PINs are available to export.");
     renderStudentCredentials(credentials);
     const downloaded = downloadDisplayedStudentPins();
     const notes = [];
     if (result.skipped) notes.push(`${result.skipped} skipped because another teacher created the account`);
-    if (result.failed) notes.push(`${result.failed} failed`);
-    showToast(`${credentials.length} new PIN${credentials.length === 1 ? "" : "s"} created${downloaded ? " and exported" : "; use Print slips because Excel could not download"}${notes.length ? `. ${notes.join("; ")}.` : "."}`,
-      result.failed ? "error" : "success");
+    if (result.unavailable) notes.push(`${result.unavailable} old PIN${result.unavailable === 1 ? " is" : "s are"} unavailable until the student signs in or the PIN is reset once`);
+    showToast(`${credentials.length} existing PIN${credentials.length === 1 ? "" : "s"} ${downloaded ? "exported" : "displayed; use Print slips because Excel could not download"}${notes.length ? `. ${notes.join("; ")}.` : "."}`);
     $("#studentCredentialCard").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    showToast(error?.message || "The PIN list could not be created.", "error");
+    showToast(error?.message || "The existing PIN list could not be exported.", "error");
   } finally {
     button.textContent = originalText;
     renderEnrollment();
@@ -408,12 +374,12 @@ async function handleSetupAction(button) {
   const id = button.dataset.id;
   if (action === "reset-student-pin") {
     const enrollment = enrollments.find(item => item.student_id === id);
-    if (!enrollment || !window.confirm(`Generate a new PIN for ${enrollment.student?.full_name || "this student"}?`)) return;
+    if (!enrollment || !window.confirm(`Generate a new PIN for ${enrollment.student?.full_name || "this student"}?\n\nThe old PIN will stop working. The new PIN can be exported later without changing it again.`)) return;
     button.disabled = true;
     try {
       const result = await callTeacherApi({ action: "reset_student_pin", userId: id });
       renderStudentCredentials([{ ...result.credential, section: enrollment.section?.name, schoolYear: enrollment.school_year }]);
-      showToast("A new student PIN was generated. Print or give the slip privately.");
+      showToast("A new student PIN was generated and can now be exported later. Give the slip privately.");
     } catch (error) { showToast(error?.message || "The PIN could not be reset.", "error"); }
     finally { button.disabled = false; }
     return;
@@ -421,24 +387,11 @@ async function handleSetupAction(button) {
   let table;
   let confirmMessage;
   let successMessage;
-  if (action === "remove-section") {
-    const section = sections.find(item => item.id === id);
-    if (assignments.some(item => item.section_id === id)) { showToast("Remove this section’s connected subjects first.", "error"); return; }
-    table = "sections";
-    confirmMessage = `Remove section “${section?.name || "this section"}” from your active list? Existing student accounts will not be deleted.`;
-    successMessage = "Section removed from your active list.";
-  } else if (action === "remove-subject") {
-    const subject = subjects.find(item => item.id === id);
-    if (assignments.some(item => item.subject_id === id)) { showToast("Remove this subject’s connected sections first.", "error"); return; }
-    table = "subjects";
-    confirmMessage = `Remove subject “${subject?.name || "this subject"}” from your active list?`;
-    successMessage = "Subject removed from your active list.";
-  } else if (action === "remove-assignment") {
+  if (action === "remove-assignment") {
     const assignment = assignments.find(item => item.id === id);
     if (grades.some(item => item.assignment_id === id)) { showToast("This class & subject has grade records and cannot be removed.", "error"); return; }
-    table = "teacher_assignments";
-    confirmMessage = `Remove “${classLabel(assignment || {})}” from your active list?`;
-    successMessage = "Class & subject removed from your active list.";
+    confirmMessage = `Remove “${classLabel(assignment || {})}” from your active classes?\n\nStudent accounts will not be deleted.`;
+    successMessage = "Class removed from your active list.";
   } else if (action === "remove-enrollment") {
     const enrollment = enrollments.find(item => item.id === id);
     table = "student_enrollments";
@@ -448,7 +401,10 @@ async function handleSetupAction(button) {
   if (!window.confirm(confirmMessage)) return;
   button.disabled = true;
   try {
-    const { error } = await sessionContext.client.from(table).update({ active: false }).eq("id", id);
+    const result = action === "remove-assignment"
+      ? await sessionContext.client.rpc("remove_teacher_class", { p_assignment_id: id })
+      : await sessionContext.client.from(table).update({ active: false }).eq("id", id);
+    const { error } = result;
     if (error) throw error;
     await loadData(); showToast(successMessage);
   } catch (error) { showToast(error.message, "error"); }
@@ -720,23 +676,20 @@ async function openApp(context) {
 }
 
 async function initialize() {
-  $("#sectionSchoolYear").value = suggestedSchoolYear();
+  $("#classSchoolYear").value = suggestedSchoolYear();
   bindDialogClosers();
   $$(".nav-btn").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
   $$('[data-go]').forEach(button => button.addEventListener("click", () => switchView(button.dataset.go)));
-  $("#sectionForm").addEventListener("submit", submitSection);
-  $("#subjectForm").addEventListener("submit", submitSubject);
-  $("#assignmentForm").addEventListener("submit", submitAssignment);
-  $("#assignmentSection").addEventListener("change", renderAssignmentSubjects);
+  $("#classForm").addEventListener("submit", submitClass);
   $("#createStudentForm").addEventListener("submit", submitCreateStudent);
   $("#enrollmentForm").addEventListener("submit", submitEnrollment);
   $("#enrollmentListSection").addEventListener("change", renderEnrollment);
-  $("#generateSectionPinList").addEventListener("click", generateSectionPinList);
+  $("#exportSectionPinList").addEventListener("click", exportSectionPinList);
   $("#clearStudentCredentials").addEventListener("click", clearStudentCredentials);
   $("#downloadStudentCredentials").addEventListener("click", downloadDisplayedStudentPins);
   $("#printStudentCredentials").addEventListener("click", printStudentCredentials);
   window.addEventListener("afterprint", () => document.body.classList.remove("print-credentials"));
-  ["#sectionsBody", "#subjectsBody", "#assignmentsBody", "#enrollmentsBody"].forEach(selector => $(selector).addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleSetupAction(button); }));
+  ["#assignmentsBody", "#enrollmentsBody"].forEach(selector => $(selector).addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleSetupAction(button); }));
   $("#openGradeDialog").addEventListener("click", () => openGradeForm());
   $("#gradeAssignment").addEventListener("change", () => populateGradeStudents());
   $("#gradeForm").addEventListener("submit", saveGrade);

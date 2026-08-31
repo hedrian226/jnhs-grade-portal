@@ -8,7 +8,7 @@ const required = [
   "index.html", "admin.html", "teacher.html", "student.html",
   "assets/styles.css", "assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js", "assets/school-logo.png",
   "api/config.js", "api/admin/users.js", "api/student-login.js", "api/_lib/student-credentials.js",
-  "api/teacher/students.js", "supabase/schema.sql", "supabase/teacher_student_ownership_migration.sql", "supabase/fix_grade_permissions.sql", "supabase/fix_grade_rls_insert.sql", "supabase/fix_student_enrollment_remove.sql",
+  "api/teacher/students.js", "supabase/schema.sql", "supabase/teacher_student_ownership_migration.sql", "supabase/fix_grade_permissions.sql", "supabase/fix_grade_rls_insert.sql", "supabase/fix_student_enrollment_remove.sql", "supabase/existing_pin_export_migration.sql", "supabase/fix_teacher_class_setup_rls.sql", "supabase/run_this_update.sql",
   ".env.example", "vercel.json", "package.json", "README.md"
 ];
 const failures = [];
@@ -63,6 +63,8 @@ if (!combined.includes("grant select, insert, update, delete on table public.gra
 if (!combined.includes("You can only manage grades for your own class and subject.")) failures.push("Grade ownership trigger protection is missing.");
 if (/grades_teacher_insert[\s\S]{0,500}teacher_owns_assignment\(assignment_id\)/.test(combined)) failures.push("The grade insert policy still contains the redundant assignment check.");
 if (!combined.includes("grant update (active) on table public.student_enrollments to authenticated")) failures.push("Student enrollment removal privilege is missing.");
+if (!combined.includes("student_pin_ciphertext") || !combined.includes("encryptStudentPin") || !combined.includes("decryptStudentPin")) failures.push("Encrypted existing-PIN export support is missing.");
+if (!combined.includes("create_teacher_class") || !combined.includes("remove_teacher_class")) failures.push("Secure one-form teacher class functions are missing.");
 
 const teacherHtml = await readFile(path.join(root, "teacher.html"), "utf8");
 const teacherScript = await readFile(path.join(root, "assets/teacher.js"), "utf8");
@@ -70,10 +72,14 @@ const nonTeacherHtml = `${await readFile(path.join(root, "admin.html"), "utf8")}
 if (!teacherHtml.includes('<body class="teacher-easy">')) failures.push("Teacher-only readability mode is missing.");
 if (nonTeacherHtml.includes('class="teacher-easy"')) failures.push("Teacher readability changes leaked into another portal.");
 if (/class combination/i.test(`${teacherHtml}\n${teacherScript}`)) failures.push("The confusing class-combination wording remains in the Teacher Portal.");
-for (const marker of ["teacherNextAction", "enrollmentListSection", "generateSectionPinList", "downloadStudentCredentials", "reset_section_student_pins", "showTeacherPassword", "showNewPasswords", "Duplicate student, class and quarter in file", "The student will be able to see it"]) {
+for (const marker of ["teacherNextAction", "classForm", "classSectionName", "classSubjectName", "Only three steps", "create_teacher_class", "enrollmentListSection", "exportSectionPinList", "downloadStudentCredentials", "export_section_student_pins", "showTeacherPassword", "showNewPasswords", "Duplicate student, class and quarter in file", "The student will be able to see it"]) {
   if (!`${teacherHtml}\n${teacherScript}`.includes(marker)) failures.push(`Teacher ease-of-use marker is missing: ${marker}`);
 }
-for (const [id, eventName] of [["sectionForm", "submit"], ["subjectForm", "submit"], ["assignmentForm", "submit"], ["createStudentForm", "submit"], ["enrollmentForm", "submit"], ["gradeForm", "submit"], ["studentImportFile", "change"], ["gradeImportFile", "change"]]) {
+if (`${teacherHtml}\n${teacherScript}`.includes("reset_section_student_pins")) failures.push("Section PIN export still resets existing PINs.");
+for (const retired of ["sectionForm", "subjectForm", "assignmentForm", "Connect the section and subject"]) {
+  if (`${teacherHtml}\n${teacherScript}`.includes(retired)) failures.push(`Retired multi-form class setup remains: ${retired}`);
+}
+for (const [id, eventName] of [["classForm", "submit"], ["createStudentForm", "submit"], ["enrollmentForm", "submit"], ["gradeForm", "submit"], ["studentImportFile", "change"], ["gradeImportFile", "change"]]) {
   if (!teacherScript.includes(`$("#${id}").addEventListener("${eventName}"`)) failures.push(`Teacher workflow handler is missing: #${id} ${eventName}`);
 }
 
@@ -86,6 +92,14 @@ const firstHash = credentialModule.studentAccessHash("LRN-001", "482913", testSe
 const secondHash = credentialModule.studentAccessHash("lrn-001", "482913", testSecret);
 if (firstHash !== secondHash || firstHash.length !== 64) failures.push("Student credential hashing is not deterministic or correctly sized.");
 if (credentialModule.secureHashEqual(firstHash, credentialModule.studentAccessHash("LRN-001", "482914", testSecret))) failures.push("Student credential comparison accepted an incorrect PIN.");
+const encryptedPin = credentialModule.encryptStudentPin("482913", testSecret);
+const encryptedPinAgain = credentialModule.encryptStudentPin("482913", testSecret);
+if (encryptedPin === encryptedPinAgain) failures.push("Student PIN encryption reused deterministic ciphertext.");
+if (credentialModule.decryptStudentPin(encryptedPin, testSecret) !== "482913") failures.push("Student PIN encryption round trip failed.");
+try {
+  credentialModule.decryptStudentPin(encryptedPin, `${testSecret}-wrong`);
+  failures.push("Student PIN decryption accepted the wrong secret.");
+} catch { /* Expected authentication failure. */ }
 for (let count = 0; count < 100; count += 1) if (!/^\d{6}$/.test(credentialModule.generateStudentPin())) failures.push("PIN generation produced a value that is not six digits.");
 
 if (failures.length) {

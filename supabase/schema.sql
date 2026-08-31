@@ -23,6 +23,7 @@ create table if not exists public.profiles (
   active boolean not null default true,
   must_change_password boolean not null default true,
   student_access_hash text,
+  student_pin_ciphertext text,
   failed_login_attempts integer not null default 0 check (failed_login_attempts >= 0),
   locked_until timestamptz,
   last_login_at timestamptz,
@@ -32,6 +33,7 @@ create table if not exists public.profiles (
   constraint profiles_email_length_check check (email is null or char_length(email) <= 254),
   constraint profiles_student_number_length_check check (student_number is null or char_length(trim(student_number)) between 1 and 64),
   constraint profiles_student_hash_check check (student_access_hash is null or student_access_hash ~ '^[0-9a-f]{64}$'),
+  constraint profiles_student_pin_ciphertext_length_check check (student_pin_ciphertext is null or char_length(student_pin_ciphertext) between 30 and 512),
   constraint profiles_student_identity_check check (
     (role = 'student' and student_number is not null)
     or (role <> 'student' and student_number is null)
@@ -39,6 +41,7 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles add column if not exists created_by uuid;
+alter table public.profiles add column if not exists student_pin_ciphertext text;
 do $$ begin
   alter table public.profiles
     add constraint profiles_created_by_fkey foreign key (created_by) references public.profiles(id) on delete set null;
@@ -350,6 +353,7 @@ begin
   if subject_owner is null then raise exception 'The subject is not active.'; end if;
 
   if section_owner <> subject_owner then raise exception 'The section and subject must have the same teacher owner.'; end if;
+  if public.current_role() = 'teacher' and section_owner <> auth.uid() then raise exception 'You can only use your own section and subject.'; end if;
   if lower(trim(section_grade)) <> lower(trim(subject_grade)) then raise exception 'The section and subject grade levels must match.'; end if;
 
   new.teacher_id := section_owner;
@@ -360,6 +364,157 @@ $$;
 
 drop trigger if exists assignments_guard_ownership on public.teacher_assignments;
 create trigger assignments_guard_ownership before insert or update on public.teacher_assignments for each row execute function public.guard_assignment_ownership();
+
+create or replace function public.create_teacher_class(
+  p_section_name text,
+  p_grade_level text,
+  p_school_year text,
+  p_subject_name text,
+  p_subject_code text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_teacher_id uuid := auth.uid();
+  v_section_name text := regexp_replace(trim(coalesce(p_section_name, '')), '\s+', ' ', 'g');
+  v_grade_level text := regexp_replace(trim(coalesce(p_grade_level, '')), '\s+', ' ', 'g');
+  v_school_year text := replace(replace(regexp_replace(trim(coalesce(p_school_year, '')), '\s+', '', 'g'), '-', '–'), '—', '–');
+  v_subject_name text := regexp_replace(trim(coalesce(p_subject_name, '')), '\s+', ' ', 'g');
+  v_requested_code text := upper(regexp_replace(trim(coalesce(p_subject_code, '')), '\s+', '', 'g'));
+  v_code_base text;
+  v_code text;
+  v_counter integer := 2;
+  v_section_id uuid;
+  v_subject_id uuid;
+  v_assignment_id uuid;
+  v_existing_grade text;
+begin
+  if v_teacher_id is null or public.current_role() <> 'teacher' then
+    raise exception 'Teacher access is required.';
+  end if;
+  if char_length(v_section_name) not between 1 and 120 then
+    raise exception 'Enter a section name using 1 to 120 characters.';
+  end if;
+  if char_length(v_grade_level) not between 1 and 40 then
+    raise exception 'Enter a grade level using 1 to 40 characters.';
+  end if;
+  if char_length(v_school_year) not between 4 and 30 then
+    raise exception 'Enter a valid school year.';
+  end if;
+  if char_length(v_subject_name) not between 1 and 120 then
+    raise exception 'Enter a subject name using 1 to 120 characters.';
+  end if;
+  if char_length(v_requested_code) > 30 then
+    raise exception 'The subject code must be 30 characters or fewer.';
+  end if;
+
+  select id, grade_level into v_section_id, v_existing_grade
+  from public.sections
+  where created_by = v_teacher_id
+    and lower(trim(name)) = lower(v_section_name)
+    and replace(replace(regexp_replace(trim(school_year), '\s+', '', 'g'), '-', '–'), '—', '–') = v_school_year
+  order by active desc, created_at asc
+  limit 1;
+
+  if v_section_id is not null then
+    if lower(trim(v_existing_grade)) <> lower(v_grade_level) then
+      raise exception 'This section already exists with grade level %. Use that grade level or choose another section name.', v_existing_grade;
+    end if;
+    update public.sections set active = true where id = v_section_id;
+  else
+    insert into public.sections (created_by, name, grade_level, school_year, active)
+    values (v_teacher_id, v_section_name, v_grade_level, v_school_year, true)
+    returning id into v_section_id;
+  end if;
+
+  select id into v_subject_id
+  from public.subjects
+  where created_by = v_teacher_id
+    and lower(trim(name)) = lower(v_subject_name)
+    and lower(trim(grade_level)) = lower(v_grade_level)
+  order by active desc, created_at asc
+  limit 1;
+
+  if v_subject_id is not null then
+    update public.subjects set active = true where id = v_subject_id;
+  else
+    if v_requested_code <> '' then
+      if exists (
+        select 1 from public.subjects
+        where created_by = v_teacher_id and lower(trim(code)) = lower(v_requested_code)
+      ) then
+        raise exception 'That subject code is already used. Leave the code blank to create one automatically.';
+      end if;
+      v_code := v_requested_code;
+    else
+      v_code_base := upper(left(regexp_replace(v_subject_name, '[^[:alnum:]]', '', 'g'), 24));
+      if v_code_base = '' then v_code_base := 'SUBJECT'; end if;
+      v_code := v_code_base;
+      while exists (
+        select 1 from public.subjects
+        where created_by = v_teacher_id and lower(trim(code)) = lower(v_code)
+      ) loop
+        v_code := left(v_code_base, 27) || v_counter::text;
+        v_counter := v_counter + 1;
+      end loop;
+    end if;
+
+    insert into public.subjects (created_by, code, name, grade_level, active)
+    values (v_teacher_id, v_code, v_subject_name, v_grade_level, true)
+    returning id into v_subject_id;
+  end if;
+
+  insert into public.teacher_assignments (teacher_id, section_id, subject_id, school_year, active)
+  values (v_teacher_id, v_section_id, v_subject_id, v_school_year, true)
+  on conflict on constraint teacher_assignments_unique_key
+  do update set active = true, updated_at = now()
+  returning id into v_assignment_id;
+
+  insert into public.audit_logs (actor_id, action, entity_type, entity_id, details)
+  values (
+    v_teacher_id,
+    'teacher_class_saved',
+    'teacher_assignment',
+    v_assignment_id,
+    jsonb_build_object('section_id', v_section_id, 'subject_id', v_subject_id, 'school_year', v_school_year)
+  );
+
+  return v_assignment_id;
+end;
+$$;
+
+create or replace function public.remove_teacher_class(p_assignment_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_teacher_id uuid := auth.uid();
+  v_assignment public.teacher_assignments%rowtype;
+begin
+  if v_teacher_id is null or public.current_role() <> 'teacher' then
+    raise exception 'Teacher access is required.';
+  end if;
+
+  select * into v_assignment
+  from public.teacher_assignments
+  where id = p_assignment_id and teacher_id = v_teacher_id
+  for update;
+
+  if not found then raise exception 'This class was not found in your account.'; end if;
+  if exists (select 1 from public.grades where assignment_id = p_assignment_id) then
+    raise exception 'This class has grade records and cannot be removed.';
+  end if;
+
+  update public.teacher_assignments set active = false where id = p_assignment_id;
+  insert into public.audit_logs (actor_id, action, entity_type, entity_id)
+  values (v_teacher_id, 'teacher_class_removed', 'teacher_assignment', p_assignment_id);
+end;
+$$;
 
 create or replace function public.guard_grade_ownership()
 returns trigger
@@ -507,6 +662,8 @@ $$;
 revoke all on function public.set_updated_at() from public, anon, authenticated;
 revoke all on function public.handle_new_auth_user() from public, anon, authenticated;
 revoke all on function public.guard_assignment_ownership() from public, anon, authenticated;
+revoke all on function public.create_teacher_class(text, text, text, text, text) from public, anon;
+revoke all on function public.remove_teacher_class(uuid) from public, anon;
 revoke all on function public.guard_grade_ownership() from public, anon, authenticated;
 revoke all on function public.promote_user_to_admin(text) from public, anon, authenticated;
 revoke all on function public.record_student_login_failure(uuid, integer, integer) from public, anon, authenticated;
@@ -533,6 +690,8 @@ grant execute on function public.student_can_view_assignment(uuid) to authentica
 grant execute on function public.teacher_owns_section(uuid) to authenticated;
 grant execute on function public.teacher_owns_subject(uuid) to authenticated;
 grant execute on function public.teacher_owns_assignment(uuid) to authenticated;
+grant execute on function public.create_teacher_class(text, text, text, text, text) to authenticated;
+grant execute on function public.remove_teacher_class(uuid) to authenticated;
 grant execute on function public.complete_password_change() to authenticated;
 grant execute on function public.enroll_student_by_number(text, uuid) to authenticated;
 
@@ -583,8 +742,6 @@ create policy assignments_select_allowed on public.teacher_assignments for selec
 drop policy if exists assignments_teacher_insert on public.teacher_assignments;
 create policy assignments_teacher_insert on public.teacher_assignments for insert to authenticated with check (
   public.current_role() = 'teacher' and teacher_id = auth.uid()
-  and public.teacher_owns_section(section_id)
-  and public.teacher_owns_subject(subject_id)
 );
 drop policy if exists assignments_teacher_update on public.teacher_assignments;
 create policy assignments_teacher_update on public.teacher_assignments for update to authenticated using ((public.current_role() = 'teacher' and teacher_id = auth.uid()) or public.is_admin()) with check ((public.current_role() = 'teacher' and teacher_id = auth.uid()) or public.is_admin());
@@ -646,15 +803,9 @@ revoke all on public.school_settings from anon, authenticated;
 revoke all on public.audit_logs from anon, authenticated;
 
 grant select (id, created_by, role, full_name, email, student_number, active, must_change_password, created_at, updated_at) on public.profiles to authenticated;
-grant select on public.sections to authenticated;
-grant insert (created_by, name, grade_level, school_year, active) on public.sections to authenticated;
-grant update (created_by, name, grade_level, school_year, active) on public.sections to authenticated;
-grant select on public.subjects to authenticated;
-grant insert (created_by, code, name, grade_level, active) on public.subjects to authenticated;
-grant update (created_by, code, name, grade_level, active) on public.subjects to authenticated;
-grant select on public.teacher_assignments to authenticated;
-grant insert (teacher_id, section_id, subject_id, school_year, active) on public.teacher_assignments to authenticated;
-grant update (teacher_id, section_id, subject_id, school_year, active) on public.teacher_assignments to authenticated;
+grant select, insert, update, delete on table public.sections to authenticated;
+grant select, insert, update, delete on table public.subjects to authenticated;
+grant select, insert, update, delete on table public.teacher_assignments to authenticated;
 grant select on public.student_enrollments to authenticated;
 grant update (active) on public.student_enrollments to authenticated;
 -- PostgREST requires table-level mutation privileges. RLS policies above still

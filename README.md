@@ -7,7 +7,7 @@ JNHS Grade Portal is a separated administrator, teacher, and student grade porta
 | Role | Sign-in | Can access | Cannot access |
 |---|---|---|---|
 | Administrator | Email + password | Create/reset/deactivate teacher accounts, teacher XLSX import, printable teacher password slips, and the security log | Student creation and teacher classroom work are not exposed in the Admin Portal UI |
-| Teacher | School email + private password | Manually create students or import them from XLSX, issue student PINs, and manage sections, subjects, enrollments, and grades owned by that teacher | Other teachers' sections, subjects, enrollments, grades, or unassigned student lists |
+| Teacher | School email + private password | Add classes, manually create students or import them from XLSX, issue student PINs, and manage enrollments and grades owned by that teacher | Other teachers' classes, students, enrollments, grades, or unassigned student lists |
 | Student | Student ID/LRN + generated 6-digit PIN | Only that student's published grades | Draft grades, another student's record, teacher tools, or account lists |
 
 Privacy does not depend on having separate HTML pages. Supabase Row Level Security (RLS) enforces these rules on every database request, even if someone tries to bypass the interface.
@@ -16,13 +16,15 @@ Privacy does not depend on having separate HTML pages. Supabase Row Level Securi
 
 - A teacher creates a student manually or imports students from `.xlsx` into one of that teacher's sections.
 - If the Student ID already exists with the same name, the account is reused and enrolled rather than duplicated.
-- The server automatically generates a 6-digit PIN and displays it once for printing.
-- Only an HMAC-SHA-256 hash of the PIN is stored in the profile; the PIN itself is not stored.
+- The server automatically generates a 6-digit PIN and displays it for printing.
+- An HMAC-SHA-256 hash is used to verify student sign-in. A separate AES-256-GCM encrypted copy allows the creating teacher to export the existing PIN through the protected server function.
+- The encrypted PIN column is never granted to the browser-facing Supabase role. Decryption happens only on the protected Vercel server after teacher ownership is verified.
 - Students are not forced to change the PIN.
 - Five failed attempts lock the account for 15 minutes. The database records failures atomically so simultaneous requests cannot bypass the counter.
 - A random internal Supabase password exists only to support authentication infrastructure. It is never shown or used by a student.
 - The teacher who created the student can generate a replacement PIN. The previous PIN stops working immediately.
-- From **My enrolled students**, the creating teacher can select one section and generate a complete new PIN list as `.xlsx`. This resets those students' previous PINs; existing PINs are never retrievable because only their hashes are stored.
+- From **My enrolled students**, the creating teacher can select one section and export the existing PIN list as `.xlsx` without changing any PIN.
+- PINs created before encrypted storage was enabled become exportable after the student successfully signs in once. If the old PIN is unavailable, reset it once; that replacement can then be exported repeatedly without another reset.
 
 Student PINs do not need to be globally different because the complete credential is **Student ID/LRN + PIN**. Each PIN is generated with a cryptographically secure random number generator.
 
@@ -30,16 +32,11 @@ Student PINs do not need to be globally different because the complete credentia
 
 Nothing is preloaded or hardcoded. Each teacher:
 
-1. Creates a section with grade level and school year.
-2. Creates a subject with code, name, and grade level.
-3. Connects a section and subject to create a **Class & Subject**, such as `Rizal + Mathematics`.
-4. Creates students manually or imports a student `.xlsx` list into a selected section.
-5. Enrolls an existing student account by exact Student ID/LRN when another teacher created it first.
-6. Enters grades manually or imports an `.xlsx` gradebook.
-7. Publishes grades when students should be able to see them.
+1. Adds a class in one form by entering its section, grade level, school year, and subject. The portal creates or reuses the section and subject and connects them automatically.
+2. Creates students manually, imports a student `.xlsx` list, or enrolls an existing Student ID/LRN.
+3. Enters grades manually or imports an `.xlsx` gradebook, then publishes grades when students should see them.
 
-The section and subject grade levels must match. A teacher cannot pair records owned by another teacher.
-The Teacher Portal uses larger controls, plain-language labels, visible Draft/Published explanations, and a next-step button without changing existing accounts or data.
+The database still stores the section and subject separately for correct ownership and reporting, but the teacher does not have to connect them manually. A teacher cannot use records owned by another teacher. The Teacher Portal uses larger controls, plain-language labels, examples, visible Draft/Published explanations, and a next-step button without changing existing accounts or data.
 
 ## Deploy to Supabase, GitHub, and Vercel
 
@@ -58,7 +55,7 @@ select public.promote_user_to_admin('administrator@school.edu.ph');
 
 The initial unassigned user remains inactive until this promotion succeeds.
 
-When upgrading a database that already ran the earlier schema, run `supabase/teacher_student_ownership_migration.sql` once before deploying this version. If a teacher sees `permission denied for table grades`, run `supabase/fix_grade_permissions.sql`. If saving reaches Supabase but shows `new row violates row-level security policy for table "grades"`, run `supabase/fix_grade_rls_insert.sql`. If removing an enrolled student shows `permission denied for table student_enrollments`, run `supabase/fix_student_enrollment_remove.sql`. Do not rerun the full schema for an upgrade.
+For the current upgrade, run `supabase/run_this_update.sql` once. It installs the simple one-form class workflow, existing-PIN export storage, and the grade and enrollment permission fixes without deleting existing accounts, classes, students, or grades. Older specialized migration files remain in the repository for reference. Do not rerun the full schema for an upgrade.
 
 ### 2. Prepare the server secrets
 
@@ -155,5 +152,5 @@ The application intentionally supports `.xlsx` only; CSV import/export is not in
 - Deactivation and required teacher password changes are enforced by RLS, so an already-open session loses academic access immediately.
 - Losing `STUDENT_PIN_SECRET` makes existing student PINs unverifiable. Store it in an approved password manager and secure backup.
 - Changing `STUDENT_PIN_SECRET` requires the teachers who created the students to reset every student PIN.
-- The security log records account creation, credential resets, activation changes, and student lockouts; it never stores generated passwords or PINs.
+- The security log records account creation, credential resets, PIN-list exports, activation changes, and student lockouts; it never stores generated passwords or PINs.
 - Teacher password recovery is administrator-assisted. Student PIN recovery is handled by the teacher who created the account.
