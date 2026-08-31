@@ -130,7 +130,7 @@ export async function restoreRole(expectedRole) {
   }
 }
 
-export async function signOut(redirect = "index.html") {
+export async function signOut(redirect = "/") {
   try {
     const client = await getSupabase();
     await client.auth.signOut();

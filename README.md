@@ -1,6 +1,6 @@
-# JNHS Ledger
+# JNHS Grade Portal
 
-JNHS Ledger is a separated administrator, teacher, and student grade portal for Jaen National High School. The interface is plain HTML/CSS/JavaScript, Supabase provides authentication and the PostgreSQL database, and Vercel hosts both the static pages and protected server functions.
+JNHS Grade Portal is a separated administrator, teacher, and student grade portal for Jaen National High School. The interface is plain HTML/CSS/JavaScript, Supabase provides authentication and the PostgreSQL database, and Vercel hosts both the static pages and protected server functions.
 
 ## Access model
 

@@ -37,6 +37,11 @@ for (const relative of ["package.json", "vercel.json"]) {
   catch (error) { failures.push(`Invalid JSON in ${relative}: ${error.message}`); }
 }
 
+try {
+  const vercelConfig = JSON.parse(await readFile(path.join(root, "vercel.json"), "utf8"));
+  if (vercelConfig.cleanUrls !== true) failures.push("Vercel clean URLs are not enabled.");
+} catch { /* Invalid JSON is reported above. */ }
+
 const projectText = await Promise.all(required.filter(file => !file.endsWith(".png")).map(file => readFile(path.join(root, file), "utf8").catch(() => "")));
 const combined = projectText.join("\n");
 const runtimeText = await Promise.all(["admin.html", "teacher.html", "student.html", "assets/admin.js", "assets/teacher.js"].map(file => readFile(path.join(root, file), "utf8")));
@@ -47,6 +52,8 @@ if (!combined.includes("record_student_login_failure")) failures.push("Atomic st
 if (!combined.includes("student_access_hash")) failures.push("Student PIN hashing support is missing.");
 if (!combined.includes("cdn.sheetjs.com/xlsx-0.20.3")) failures.push("The pinned XLSX browser library is missing.");
 if (combined.includes("last name") || combined.includes("Last Name")) failures.push("A last-name student login reference remains.");
+if (combined.includes("JNHS Ledger")) failures.push("The retired JNHS Ledger name remains.");
+if (runtimeText.join("\n").includes("event.currentTarget.reset")) failures.push("An async submit handler still resets the transient event.currentTarget.");
 
 const browserText = await Promise.all(["index.html", "admin.html", "teacher.html", "student.html", "assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js"].map(file => readFile(path.join(root, file), "utf8")));
 if (browserText.join("\n").includes("SUPABASE_SERVICE_ROLE_KEY") || browserText.join("\n").includes("STUDENT_PIN_SECRET")) failures.push("A server-only secret name appears in browser-delivered code.");

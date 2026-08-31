@@ -62,7 +62,7 @@ async function openApp(context) {
 async function initialize() {
   $("#studentQuarterFilter").addEventListener("change", renderGrades);
   $("#printGrades").addEventListener("click", () => window.print());
-  $("#studentLogout").addEventListener("click", () => signOut("student.html"));
+  $("#studentLogout").addEventListener("click", () => signOut("/student"));
   $("#studentLoginForm").addEventListener("submit", async event => {
     event.preventDefault();
     const button = event.submitter; button.disabled = true; $("#studentLoginError").textContent = "";

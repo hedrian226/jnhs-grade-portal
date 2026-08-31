@@ -1,4 +1,4 @@
--- JNHS Ledger production schema
+-- JNHS Grade Portal production schema
 -- Run this entire file once in Supabase SQL Editor.
 
 create extension if not exists pgcrypto;

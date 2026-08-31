@@ -178,62 +178,68 @@ async function loadData() {
 
 async function submitSection(event) {
   event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
   const record = { created_by: sessionContext.user.id, name: clean($("#sectionName").value), grade_level: clean($("#sectionGradeLevel").value), school_year: clean($("#sectionSchoolYear").value), active: true };
   const errorNode = $("#sectionError"); errorNode.textContent = "";
   if (!record.name || !record.grade_level || !record.school_year) { errorNode.textContent = "Complete all section fields."; return; }
-  event.submitter.disabled = true;
+  button.disabled = true;
   try {
     const { error } = await sessionContext.client.from("sections").upsert(record, { onConflict: "created_by,name,school_year" });
     if (error) throw error;
-    event.currentTarget.reset(); $("#sectionSchoolYear").value = suggestedSchoolYear();
+    form.reset(); $("#sectionSchoolYear").value = suggestedSchoolYear();
     await loadData(); showToast("Section created.");
   } catch (error) { errorNode.textContent = error.code === "23505" ? "You already created this section for that school year." : error.message; }
-  finally { event.submitter.disabled = false; }
+  finally { button.disabled = false; }
 }
 
 async function submitSubject(event) {
   event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
   const record = { created_by: sessionContext.user.id, code: clean($("#subjectCode").value).toUpperCase(), name: clean($("#subjectName").value), grade_level: clean($("#subjectGradeLevel").value), active: true };
   const errorNode = $("#subjectError"); errorNode.textContent = "";
   if (!record.code || !record.name || !record.grade_level) { errorNode.textContent = "Complete all subject fields."; return; }
-  event.submitter.disabled = true;
+  button.disabled = true;
   try {
     const { error } = await sessionContext.client.from("subjects").upsert(record, { onConflict: "created_by,code" });
     if (error) throw error;
-    event.currentTarget.reset(); await loadData(); showToast("Subject created.");
+    form.reset(); await loadData(); showToast("Subject created.");
   } catch (error) { errorNode.textContent = error.code === "23505" ? "You already created a subject with this code." : error.message; }
-  finally { event.submitter.disabled = false; }
+  finally { button.disabled = false; }
 }
 
 async function submitAssignment(event) {
   event.preventDefault();
+  const button = event.submitter;
   const section = sections.find(item => item.id === $("#assignmentSection").value);
   const subject = subjects.find(item => item.id === $("#assignmentSubject").value);
   const errorNode = $("#assignmentError"); errorNode.textContent = "";
   if (!section || !subject) { errorNode.textContent = "Select both a section and subject."; return; }
   if (normalize(section.grade_level) !== normalize(subject.grade_level)) { errorNode.textContent = "The section and subject grade levels must match."; return; }
-  event.submitter.disabled = true;
+  button.disabled = true;
   try {
     const { error } = await sessionContext.client.from("teacher_assignments").upsert({ teacher_id: sessionContext.user.id, section_id: section.id, subject_id: subject.id, school_year: section.school_year, active: true }, { onConflict: "teacher_id,section_id,subject_id,school_year" });
     if (error) throw error;
     await loadData(); showToast("Class combination created.");
   } catch (error) { errorNode.textContent = error.code === "23505" ? "This class combination already exists." : error.message; }
-  finally { event.submitter.disabled = false; }
+  finally { button.disabled = false; }
 }
 
 async function submitEnrollment(event) {
   event.preventDefault();
+  const button = event.submitter;
   const sectionId = $("#enrollmentSection").value;
   const studentNumber = clean($("#enrollmentStudentNumber").value);
   const errorNode = $("#enrollmentError"); errorNode.textContent = "";
   if (!sectionId || !studentNumber) { errorNode.textContent = "Select a section and enter the exact Student ID/LRN."; return; }
-  event.submitter.disabled = true;
+  button.disabled = true;
   try {
     const { error } = await sessionContext.client.rpc("enroll_student_by_number", { p_student_number: studentNumber, p_section_id: sectionId });
     if (error) throw error;
     $("#enrollmentStudentNumber").value = ""; await loadData(); showToast("Student enrolled in your section.");
   } catch (error) { errorNode.textContent = error.message; }
-  finally { event.submitter.disabled = false; }
+  finally { button.disabled = false; }
 }
 
 async function handleSetupAction(button) {
@@ -290,6 +296,7 @@ function openGradeForm(grade = null) {
 
 async function saveGrade(event) {
   event.preventDefault();
+  const button = event.submitter;
   const id = $("#editingGradeId").value;
   const assignmentId = $("#gradeAssignment").value;
   const studentId = $("#gradeStudent").value;
@@ -298,14 +305,14 @@ async function saveGrade(event) {
   const errorNode = $("#gradeFormError"); errorNode.textContent = "";
   if (!assignmentId || !studentId) { errorNode.textContent = "Select a class and enrolled student."; return; }
   if (!Number.isFinite(gradeValue) || gradeValue < 0 || gradeValue > 100) { errorNode.textContent = "Grade must be from 0 to 100."; return; }
-  event.submitter.disabled = true;
+  button.disabled = true;
   try {
     const query = id ? sessionContext.client.from("grades").update(record).eq("id", id) : sessionContext.client.from("grades").insert(record);
     const { error } = await query;
     if (error) throw error;
     closeDialog($("#gradeDialog")); await loadData(); showToast(id ? "Grade updated." : "Grade added.");
   } catch (error) { errorNode.textContent = error.code === "23505" ? "A grade already exists for this student, class and quarter." : error.message; }
-  finally { event.submitter.disabled = false; }
+  finally { button.disabled = false; }
 }
 
 async function handleGradeAction(button) {
@@ -446,7 +453,7 @@ async function initialize() {
   ["dragenter", "dragover"].forEach(type => $("#gradeDropZone").addEventListener(type, event => { event.preventDefault(); $("#gradeDropZone").classList.add("drag"); }));
   ["dragleave", "drop"].forEach(type => $("#gradeDropZone").addEventListener(type, event => { event.preventDefault(); $("#gradeDropZone").classList.remove("drag"); }));
   $("#gradeDropZone").addEventListener("drop", event => parseGradeWorkbook(event.dataTransfer.files[0]));
-  $("#teacherLogout").addEventListener("click", () => signOut("teacher.html"));
+  $("#teacherLogout").addEventListener("click", () => signOut("/teacher"));
   $("#teacherLoginForm").addEventListener("submit", async event => {
     event.preventDefault(); const button = event.submitter; button.disabled = true; $("#teacherLoginError").textContent = "";
     try { await openApp(await signInWithRole(clean($("#teacherEmail").value), $("#teacherPassword").value, "teacher")); }

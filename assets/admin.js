@@ -118,7 +118,7 @@ function renderCredentials(credentials) {
     const login = el("div"); login.append(el("span", { text: item.role === "student" ? "Student ID / LRN" : "Email" }), el("strong", { text: item.login }));
     const secret = el("div");
     secret.append(el("span", { text: item.role === "student" ? "6-digit PIN" : "Temporary password" }), el("strong", { text: item.role === "student" ? item.studentPin : item.temporaryPassword }));
-    const portalUrl = `${window.location.origin}/${item.role === "student" ? "student.html" : "teacher.html"}`;
+    const portalUrl = `${window.location.origin}/${item.role === "student" ? "student" : "teacher"}`;
     const instruction = el("div", { className: "credential-instruction", text: `Sign in at ${portalUrl}. Keep this slip private.${item.role === "teacher" ? " Change the temporary password at first login." : ""}` });
     row.append(heading, person, login, secret, instruction); list.append(row);
   });
@@ -157,6 +157,8 @@ function printCredentials() {
 
 async function submitCreateAccount(event) {
   event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
   const role = $("#accountRole").value;
   const fullName = clean($("#accountFullName").value);
   const email = clean($("#accountEmail").value);
@@ -166,10 +168,13 @@ async function submitCreateAccount(event) {
   if (!fullName) { errorNode.textContent = "Enter the account holder’s full name."; return; }
   if (role === "teacher" && !email) { errorNode.textContent = "Enter the teacher’s school email."; return; }
   if (role === "student" && !studentNumber) { errorNode.textContent = "Enter the Student ID/LRN."; return; }
-  const button = event.submitter; button.disabled = true;
+  button.disabled = true;
   try {
-    await createUsers([{ role, fullName, email: role === "teacher" ? email : "", studentNumber: role === "student" ? studentNumber : "" }]);
-    event.currentTarget.reset(); updateRoleFields();
+    const result = await createUsers([{ role, fullName, email: role === "teacher" ? email : "", studentNumber: role === "student" ? studentNumber : "" }]);
+    if (result.successful.length) {
+      form.reset();
+      updateRoleFields();
+    }
   } catch (error) {
     errorNode.textContent = error?.message || "The account could not be created.";
   } finally { button.disabled = false; }
@@ -301,7 +306,7 @@ async function initialize() {
   $("#createAccountForm").addEventListener("submit", submitCreateAccount);
   $("#accountSearch").addEventListener("input", renderAccounts);
   $("#accountsBody").addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleAccountAction(button); });
-  $("#adminLogout").addEventListener("click", () => signOut("admin.html"));
+  $("#adminLogout").addEventListener("click", () => signOut("/admin"));
   $("#printCredentials").addEventListener("click", printCredentials);
   $("#clearCredentials").addEventListener("click", clearCredentials);
   window.addEventListener("afterprint", () => document.body.classList.remove("print-credentials"));
