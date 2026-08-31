@@ -652,10 +652,9 @@ grant insert (teacher_id, section_id, subject_id, school_year, active) on public
 grant update (teacher_id, section_id, subject_id, school_year, active) on public.teacher_assignments to authenticated;
 grant select on public.student_enrollments to authenticated;
 grant update (active) on public.student_enrollments to authenticated;
-grant select on public.grades to authenticated;
-grant insert (student_id, teacher_id, assignment_id, quarter, grade, status, remarks) on public.grades to authenticated;
-grant update (student_id, teacher_id, assignment_id, quarter, grade, status, remarks) on public.grades to authenticated;
-grant delete on public.grades to authenticated;
+-- PostgREST requires table-level mutation privileges. RLS policies above still
+-- restrict teachers to their own grade rows and students to their own published rows.
+grant select, insert, update, delete on table public.grades to authenticated;
 grant select on public.school_settings to authenticated;
 grant update (school_name, passing_grade) on public.school_settings to authenticated;
 grant select on public.audit_logs to authenticated;

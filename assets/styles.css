@@ -250,6 +250,56 @@ tbody tr:last-child td { border-bottom:0; }
 .assignment-item strong { display:block; color:var(--navy-900); }
 .assignment-item span { display:block; margin-top:4px; color:var(--slate-600); font-size:11.5px; }
 
+/* Teacher-only readability and guided workflow. Other portals keep their current design. */
+.teacher-easy { font-size:16px; }
+.teacher-easy .setup-banner { min-height:40px; font-size:14px; }
+.teacher-easy .auth-card { width:min(100%,480px); }
+.teacher-easy .auth-card > p,
+.teacher-easy .page-head p { font-size:15px; line-height:1.6; }
+.teacher-easy .home-link { font-size:14px; }
+.teacher-easy .field { gap:8px; }
+.teacher-easy .field label { font-size:14px; }
+.teacher-easy .field small,
+.teacher-easy .section-note { font-size:13.5px; line-height:1.55; }
+.teacher-easy .input,
+.teacher-easy select,
+.teacher-easy textarea { min-height:48px; padding:11px 13px; font-size:16px; }
+.teacher-easy textarea { min-height:110px; }
+.teacher-easy .btn { min-height:46px; padding:11px 17px; font-size:15px; }
+.teacher-easy .btn-small,
+.teacher-easy .btn-quiet { min-height:40px; padding:9px 12px; font-size:13.5px; }
+.teacher-easy .nav-btn { min-height:50px; padding:12px 14px; font-size:15px; }
+.teacher-easy .sidebar { width:auto; }
+.teacher-easy .sidebar-note { font-size:13px; }
+.teacher-easy .stat-card span { font-size:13.5px; }
+.teacher-easy .card-head h2 { font-size:23px; }
+.teacher-easy .assignment-item { padding:14px 16px; }
+.teacher-easy .assignment-item strong { font-size:15px; }
+.teacher-easy .assignment-item span { font-size:14px; line-height:1.5; }
+.teacher-easy th { font-size:12px; }
+.teacher-easy td { font-size:14px; }
+.teacher-easy .person span { font-size:12.5px; }
+.teacher-easy .pill { min-height:28px; font-size:12px; }
+.teacher-easy .help-box { font-size:13.5px; line-height:1.55; }
+.teacher-easy .form-error { min-height:21px; font-size:14px; line-height:1.45; }
+.teacher-easy .dialog-head p { font-size:14px; line-height:1.5; }
+.teacher-easy .dialog-actions { padding:18px 22px; }
+.teacher-easy .row-actions { flex-wrap:wrap; white-space:normal; }
+.teacher-easy .toast { max-width:min(520px,calc(100% - 40px)); padding:16px 18px; font-size:15px; line-height:1.45; }
+.teacher-easy .btn:focus-visible,
+.teacher-easy .nav-btn:focus-visible,
+.teacher-easy .password-toggle:focus-within { outline:3px solid rgba(33,81,143,.3); outline-offset:2px; }
+.teacher-guide { display:grid; gap:5px; margin:0 0 18px; padding:16px 18px; border:1px solid #c8d7ea; border-left:5px solid var(--navy-700); border-radius:10px; color:var(--slate-700); background:var(--blue-50); line-height:1.55; }
+.teacher-guide strong { color:var(--navy-950); font-size:16px; }
+.teacher-guide span { font-size:14.5px; }
+.status-guide { border-left-color:var(--gold-500); background:#fffaf0; }
+.step-label { display:inline-block; margin-bottom:5px; color:var(--navy-700); font-size:12px; font-weight:850; letter-spacing:.08em; text-transform:uppercase; }
+.password-toggle { width:max-content; display:flex; align-items:center; gap:9px; border-radius:6px; color:var(--slate-700); font-size:14px; font-weight:700; cursor:pointer; }
+.password-toggle input { width:20px; height:20px; margin:0; accent-color:var(--navy-700); }
+.password-help { margin-top:0 !important; }
+.table-filter { width:min(260px,100%); }
+.teacher-easy .filters { align-items:end; }
+
 dialog { width:min(720px,calc(100% - 28px)); max-height:90vh; padding:0; overflow:auto; border:0; border-radius:16px; background:var(--white); box-shadow:0 30px 100px rgba(11,31,58,.35); }
 dialog::backdrop { background:rgba(11,31,58,.56); backdrop-filter:blur(3px); }
 .dialog-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; padding:19px 22px; border-bottom:1px solid var(--slate-200); }
@@ -290,6 +340,7 @@ dialog::backdrop { background:rgba(11,31,58,.56); backdrop-filter:blur(3px); }
   .content { padding:22px 16px 34px; }
   .filters { grid-template-columns:1fr 1fr; }
   .grid-2 { grid-template-columns:1fr; }
+  .teacher-easy .nav-btn { min-height:46px; white-space:nowrap; }
 }
 @media (max-width:600px) {
   .landing { width:min(100% - 24px,520px); padding:32px 0; }
@@ -313,6 +364,8 @@ dialog::backdrop { background:rgba(11,31,58,.56); backdrop-filter:blur(3px); }
   .responsive-table td::before { content:attr(data-label); color:var(--slate-600); font-size:10.5px; font-weight:850; text-transform:uppercase; }
   .dialog-actions { flex-direction:column-reverse; }
   .dialog-actions .btn { width:100%; }
+  .teacher-easy .card-head { align-items:flex-start; flex-direction:column; }
+  .teacher-easy .table-filter { width:100%; }
 }
 @media print {
   .setup-banner,.app-header-actions,.sidebar,.actions,.filters,.toast { display:none !important; }

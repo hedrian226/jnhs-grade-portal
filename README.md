@@ -31,13 +31,14 @@ Nothing is preloaded or hardcoded. Each teacher:
 
 1. Creates a section with grade level and school year.
 2. Creates a subject with code, name, and grade level.
-3. Creates students manually or imports a student `.xlsx` list into a selected section.
-4. Enrolls an existing student account by exact Student ID/LRN when another teacher created it first.
-5. Combines one of their sections with one of their subjects.
+3. Connects a section and subject to create a **Class & Subject**, such as `Rizal + Mathematics`.
+4. Creates students manually or imports a student `.xlsx` list into a selected section.
+5. Enrolls an existing student account by exact Student ID/LRN when another teacher created it first.
 6. Enters grades manually or imports an `.xlsx` gradebook.
 7. Publishes grades when students should be able to see them.
 
 The section and subject grade levels must match. A teacher cannot pair records owned by another teacher.
+The Teacher Portal uses larger controls, plain-language labels, visible Draft/Published explanations, and a next-step button without changing existing accounts or data.
 
 ## Deploy to Supabase, GitHub, and Vercel
 
@@ -56,7 +57,7 @@ select public.promote_user_to_admin('administrator@school.edu.ph');
 
 The initial unassigned user remains inactive until this promotion succeeds.
 
-When upgrading a database that already ran the earlier schema, run `supabase/teacher_student_ownership_migration.sql` once before deploying this version. Do not rerun the full schema for an upgrade.
+When upgrading a database that already ran the earlier schema, run `supabase/teacher_student_ownership_migration.sql` once before deploying this version. If a teacher sees `permission denied for table grades`, also run `supabase/fix_grade_permissions.sql` once. Do not rerun the full schema for an upgrade.
 
 ### 2. Prepare the server secrets
 

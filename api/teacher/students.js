@@ -6,6 +6,7 @@ export const config = { maxDuration: 60 };
 
 function clean(value) { return String(value ?? "").trim(); }
 function normalize(value) { return clean(value).toLocaleLowerCase(); }
+function escapeLikePattern(value) { return clean(value).replace(/[\\%_]/g, "\\$&"); }
 function internalStudentPassword() {
   return `${crypto.randomBytes(24).toString("base64url")}!Aa1`;
 }
@@ -53,7 +54,7 @@ async function createOrEnrollStudent(admin, actor, input, pinSecret) {
 
   const { data: existing, error: existingError } = await admin.from("profiles")
     .select("id,role,full_name,student_number,active,created_by")
-    .eq("student_number", studentNumber)
+    .ilike("student_number", escapeLikePattern(studentNumber))
     .maybeSingle();
   if (existingError) throw existingError;
   if (existing) {

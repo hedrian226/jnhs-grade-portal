@@ -8,7 +8,7 @@ const required = [
   "index.html", "admin.html", "teacher.html", "student.html",
   "assets/styles.css", "assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js", "assets/school-logo.png",
   "api/config.js", "api/admin/users.js", "api/student-login.js", "api/_lib/student-credentials.js",
-  "api/teacher/students.js", "supabase/schema.sql", "supabase/teacher_student_ownership_migration.sql",
+  "api/teacher/students.js", "supabase/schema.sql", "supabase/teacher_student_ownership_migration.sql", "supabase/fix_grade_permissions.sql",
   ".env.example", "vercel.json", "package.json", "README.md"
 ];
 const failures = [];
@@ -31,6 +31,7 @@ for (const portal of ["admin", "teacher", "student"]) {
   for (const id of ids) if (idList.filter(item => item === id).length > 1) failures.push(`${portal}.html contains duplicate #${id}`);
   const references = new Set(Array.from(script.matchAll(/\$\("#([A-Za-z][\w:-]*)"\)/g), match => match[1]));
   for (const id of references) if (!ids.has(id)) failures.push(`${portal}.js references missing #${id}`);
+  for (const match of html.matchAll(/<label[^>]*\bfor="([^"]+)"/g)) if (!ids.has(match[1])) failures.push(`${portal}.html label references missing #${match[1]}`);
 }
 
 for (const relative of ["package.json", "vercel.json"]) {
@@ -58,6 +59,20 @@ if (runtimeText.join("\n").includes("event.currentTarget.reset")) failures.push(
 if (!combined.includes('id="createStudentForm"') || !combined.includes('id="studentImportFile"')) failures.push("Teacher manual and XLSX student creation workflows are required.");
 if (combined.includes('id="accountRole"') || combined.includes('id="accountStudentNumber"')) failures.push("The administrator portal still exposes student creation fields.");
 if (!combined.includes('action: "create_teachers"') || !combined.includes('action: "create_students"')) failures.push("Separated administrator/teacher account APIs are missing.");
+if (!combined.includes("grant select, insert, update, delete on table public.grades to authenticated")) failures.push("Authenticated grade table privileges are missing.");
+
+const teacherHtml = await readFile(path.join(root, "teacher.html"), "utf8");
+const teacherScript = await readFile(path.join(root, "assets/teacher.js"), "utf8");
+const nonTeacherHtml = `${await readFile(path.join(root, "admin.html"), "utf8")}\n${await readFile(path.join(root, "student.html"), "utf8")}`;
+if (!teacherHtml.includes('<body class="teacher-easy">')) failures.push("Teacher-only readability mode is missing.");
+if (nonTeacherHtml.includes('class="teacher-easy"')) failures.push("Teacher readability changes leaked into another portal.");
+if (/class combination/i.test(`${teacherHtml}\n${teacherScript}`)) failures.push("The confusing class-combination wording remains in the Teacher Portal.");
+for (const marker of ["teacherNextAction", "enrollmentListSection", "showTeacherPassword", "showNewPasswords", "Duplicate student, class and quarter in file", "The student will be able to see it"]) {
+  if (!`${teacherHtml}\n${teacherScript}`.includes(marker)) failures.push(`Teacher ease-of-use marker is missing: ${marker}`);
+}
+for (const [id, eventName] of [["sectionForm", "submit"], ["subjectForm", "submit"], ["assignmentForm", "submit"], ["createStudentForm", "submit"], ["enrollmentForm", "submit"], ["gradeForm", "submit"], ["studentImportFile", "change"], ["gradeImportFile", "change"]]) {
+  if (!teacherScript.includes(`$("#${id}").addEventListener("${eventName}"`)) failures.push(`Teacher workflow handler is missing: #${id} ${eventName}`);
+}
 
 const browserText = await Promise.all(["index.html", "admin.html", "teacher.html", "student.html", "assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js"].map(file => readFile(path.join(root, file), "utf8")));
 if (browserText.join("\n").includes("SUPABASE_SERVICE_ROLE_KEY") || browserText.join("\n").includes("STUDENT_PIN_SECRET")) failures.push("A server-only secret name appears in browser-delivered code.");
