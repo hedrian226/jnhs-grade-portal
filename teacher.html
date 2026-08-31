@@ -133,11 +133,22 @@
           </div>
 
           <article id="studentCredentialCard" class="card credentials hidden" style="margin-top:18px">
-            <div class="card-head"><h2>Student login slips</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="clearStudentCredentials">Clear</button><button class="btn btn-primary btn-small" type="button" id="printStudentCredentials">Print slips</button></div></div>
+            <div class="card-head"><h2>Student login slips</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="clearStudentCredentials">Clear</button><button class="btn btn-secondary btn-small" type="button" id="downloadStudentCredentials">Download Excel</button><button class="btn btn-primary btn-small" type="button" id="printStudentCredentials">Print slips</button></div></div>
             <div class="card-body"><p class="section-note">Give each Student ID and PIN privately. PINs are displayed only when created or reset.</p><div id="studentCredentialList" class="credentials-list"></div></div>
           </article>
 
-          <article class="card" style="margin-top:18px"><div class="card-head"><h2 id="enrollmentTableTitle">My enrolled students</h2><div class="field table-filter"><label for="enrollmentListSection">Show section</label><select id="enrollmentListSection"></select></div></div><div class="table-wrap responsive-table"><table><thead><tr><th>Student</th><th>Student ID</th><th>Section</th><th>School year</th><th>Actions</th></tr></thead><tbody id="enrollmentsBody"></tbody></table></div><div id="enrollmentsEmpty" class="empty"><strong>No students enrolled</strong><span>Add a student manually, use the optional Excel import, or add an existing Student ID.</span></div></article>
+          <article class="card" style="margin-top:18px">
+            <div class="card-head">
+              <h2 id="enrollmentTableTitle">My enrolled students</h2>
+              <div class="actions student-list-tools">
+                <button class="btn btn-secondary" type="button" id="generateSectionPinList" disabled>Generate &amp; download new PIN list</button>
+                <div class="field table-filter"><label for="enrollmentListSection">Show section</label><select id="enrollmentListSection"></select></div>
+              </div>
+            </div>
+            <div class="pin-export-note" role="note"><strong>Need every student PIN?</strong> Select one section, then generate a new private Excel list. This replaces their current PINs because old PINs cannot be retrieved. Students whose accounts were created by another teacher are skipped.</div>
+            <div class="table-wrap responsive-table"><table><thead><tr><th>Student</th><th>Student ID</th><th>Section</th><th>School year</th><th>Actions</th></tr></thead><tbody id="enrollmentsBody"></tbody></table></div>
+            <div id="enrollmentsEmpty" class="empty"><strong>No students enrolled</strong><span>Add a student manually, use the optional Excel import, or add an existing Student ID.</span></div>
+          </article>
         </section>
 
         <section class="view" data-page="gradebook">

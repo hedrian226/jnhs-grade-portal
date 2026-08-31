@@ -32,6 +32,24 @@ async function logEvent(admin, actor, action, entityId, details) {
   await admin.from("audit_logs").insert({ actor_id: actor.id, action, entity_type: "profile", entity_id: entityId, details });
 }
 
+async function resetStudentPin(admin, target, pinSecret) {
+  const generatedPin = generateStudentPin();
+  const { error } = await admin.from("profiles").update({
+    student_access_hash: studentAccessHash(target.student_number, generatedPin, pinSecret),
+    failed_login_attempts: 0,
+    locked_until: null
+  }).eq("id", target.id);
+  if (error) throw error;
+  return {
+    status: "created",
+    id: target.id,
+    role: "student",
+    fullName: target.full_name,
+    login: target.student_number,
+    studentPin: generatedPin
+  };
+}
+
 async function enroll(admin, actor, student, section) {
   const { error } = await admin.from("student_enrollments").upsert({
     student_id: student.id,
@@ -93,7 +111,7 @@ async function createOrEnrollStudent(admin, actor, input, pinSecret) {
     if (profileError) throw profileError;
     await enroll(admin, actor, student, section);
     await logEvent(admin, actor, "student_account_created", student.id, { role: "student", name: fullName, login: studentNumber, section: section.name, school_year: section.school_year });
-    return { status: "created", id: student.id, role: "student", fullName, login: studentNumber, studentPin: generatedPin, section: section.name };
+    return { status: "created", id: student.id, role: "student", fullName, login: studentNumber, studentPin: generatedPin, section: section.name, schoolYear: section.school_year };
   } catch (error) {
     await admin.auth.admin.deleteUser(created.user.id);
     throw error;
@@ -128,11 +146,57 @@ export default async function handler(request, response) {
       const { data: target, error: targetError } = await admin.from("profiles").select("id,role,full_name,student_number,active,created_by").eq("id", userId).eq("role", "student").maybeSingle();
       if (targetError || !target || !target.active) return response.status(404).json({ error: "The active student account was not found." });
       if (target.created_by !== actor.id) return response.status(403).json({ error: "Only the teacher who created this student account can reset its PIN." });
-      const generatedPin = generateStudentPin();
-      const { error } = await admin.from("profiles").update({ student_access_hash: studentAccessHash(target.student_number, generatedPin, pinSecret), failed_login_attempts: 0, locked_until: null }).eq("id", target.id);
-      if (error) throw error;
+      const credential = await resetStudentPin(admin, target, pinSecret);
       await logEvent(admin, actor, "student_pin_reset", target.id, { login: target.student_number });
-      return response.status(200).json({ credential: { status: "created", id: target.id, role: "student", fullName: target.full_name, login: target.student_number, studentPin: generatedPin } });
+      return response.status(200).json({ credential });
+    }
+    if (action === "reset_section_student_pins") {
+      const sectionId = clean(request.body?.sectionId);
+      if (!sectionId) return response.status(400).json({ error: "Choose one of your sections first." });
+      const section = await ownedSection(admin, actor.id, sectionId);
+      const { data: enrollmentRows, error: enrollmentError } = await admin.from("student_enrollments")
+        .select("student_id")
+        .eq("section_id", section.id)
+        .eq("school_year", section.school_year)
+        .eq("active", true);
+      if (enrollmentError) throw enrollmentError;
+      const studentIds = [...new Set((enrollmentRows || []).map(item => item.student_id).filter(Boolean))];
+      if (!studentIds.length) return response.status(400).json({ error: "This section has no enrolled students." });
+      if (studentIds.length > 100) return response.status(400).json({ error: "Create PIN lists for no more than 100 students at a time." });
+
+      const { data: studentRows, error: studentError } = await admin.from("profiles")
+        .select("id,role,full_name,student_number,active,created_by")
+        .in("id", studentIds);
+      if (studentError) throw studentError;
+      const ownedStudents = (studentRows || []).filter(item => item.role === "student" && item.active && item.created_by === actor.id);
+      const skipped = studentIds.length - ownedStudents.length;
+      if (!ownedStudents.length) return response.status(403).json({ error: "None of these student accounts were created by you. Only the creating teacher can generate their new PINs." });
+
+      const credentials = [];
+      const failures = [];
+      for (let offset = 0; offset < ownedStudents.length; offset += 10) {
+        const batch = ownedStudents.slice(offset, offset + 10);
+        const batchResults = await Promise.allSettled(batch.map(target => resetStudentPin(admin, target, pinSecret)));
+        batchResults.forEach((result, index) => {
+          if (result.status === "fulfilled") credentials.push({ ...result.value, section: section.name, schoolYear: section.school_year });
+          else failures.push({ id: batch[index].id, name: batch[index].full_name });
+        });
+      }
+      if (credentials.length) {
+        await admin.from("audit_logs").insert(credentials.map(item => ({
+          actor_id: actor.id,
+          action: "section_student_pin_reset",
+          entity_type: "profile",
+          entity_id: item.id,
+          details: { login: item.login, section: section.name, school_year: section.school_year }
+        })));
+      }
+      return response.status(200).json({
+        credentials,
+        skipped,
+        failed: failures.length,
+        section: { id: section.id, name: section.name, schoolYear: section.school_year }
+      });
     }
     return response.status(400).json({ error: "Unsupported teacher action." });
   } catch (error) {

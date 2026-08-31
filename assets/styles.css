@@ -298,6 +298,9 @@ tbody tr:last-child td { border-bottom:0; }
 .password-toggle input { width:20px; height:20px; margin:0; accent-color:var(--navy-700); }
 .password-help { margin-top:0 !important; }
 .table-filter { width:min(260px,100%); }
+.student-list-tools { align-items:flex-end; justify-content:flex-end; }
+.pin-export-note { padding:14px 20px; border-bottom:1px solid var(--slate-200); color:var(--slate-700); background:#fffaf0; font-size:13.5px; line-height:1.55; }
+.pin-export-note strong { color:var(--navy-950); }
 .teacher-easy .filters { align-items:end; }
 
 dialog { width:min(720px,calc(100% - 28px)); max-height:90vh; padding:0; overflow:auto; border:0; border-radius:16px; background:var(--white); box-shadow:0 30px 100px rgba(11,31,58,.35); }
@@ -366,6 +369,8 @@ dialog::backdrop { background:rgba(11,31,58,.56); backdrop-filter:blur(3px); }
   .dialog-actions .btn { width:100%; }
   .teacher-easy .card-head { align-items:flex-start; flex-direction:column; }
   .teacher-easy .table-filter { width:100%; }
+  .teacher-easy .student-list-tools { width:100%; align-items:stretch; flex-direction:column-reverse; }
+  .teacher-easy .student-list-tools .btn { width:100%; }
 }
 @media print {
   .setup-banner,.app-header-actions,.sidebar,.actions,.filters,.toast { display:none !important; }

@@ -30,7 +30,6 @@ with check (
   (
     public.current_role() = 'teacher'
     and teacher_id = auth.uid()
-    and public.teacher_owns_assignment(assignment_id)
   )
   or public.is_admin()
 );

@@ -371,8 +371,11 @@ declare
   owned_assignment public.teacher_assignments%rowtype;
 begin
   select * into owned_assignment from public.teacher_assignments where id = new.assignment_id and active = true;
-  if not found then raise exception 'The class combination is not active.'; end if;
+  if not found then raise exception 'The class and subject is not active.'; end if;
   new.teacher_id := owned_assignment.teacher_id;
+  if public.current_role() = 'teacher' and owned_assignment.teacher_id <> auth.uid() then
+    raise exception 'You can only manage grades for your own class and subject.';
+  end if;
   if not exists (
     select 1 from public.student_enrollments
     where student_id = new.student_id
@@ -601,8 +604,10 @@ create policy enrollments_teacher_insert on public.student_enrollments for inser
   and public.teacher_owns_section(section_id)
 );
 drop policy if exists enrollments_teacher_update on public.student_enrollments;
-create policy enrollments_teacher_update on public.student_enrollments for update to authenticated using ((public.current_role() = 'teacher' and created_by = auth.uid()) or public.is_admin()) with check (
-  public.is_admin() or (public.current_role() = 'teacher' and created_by = auth.uid() and public.teacher_owns_section(section_id))
+create policy enrollments_teacher_update on public.student_enrollments for update to authenticated using (
+  public.is_admin() or (public.current_role() = 'teacher' and public.teacher_owns_section(section_id))
+) with check (
+  public.is_admin() or (public.current_role() = 'teacher' and public.teacher_owns_section(section_id))
 );
 drop policy if exists enrollments_teacher_delete on public.student_enrollments;
 create policy enrollments_teacher_delete on public.student_enrollments for delete to authenticated using ((public.current_role() = 'teacher' and created_by = auth.uid()) or public.is_admin());
@@ -615,7 +620,7 @@ create policy grades_select_allowed on public.grades for select to authenticated
 );
 drop policy if exists grades_teacher_insert on public.grades;
 create policy grades_teacher_insert on public.grades for insert to authenticated with check (
-  (public.current_role() = 'teacher' and teacher_id = auth.uid() and public.teacher_owns_assignment(assignment_id))
+  (public.current_role() = 'teacher' and teacher_id = auth.uid())
   or public.is_admin()
 );
 drop policy if exists grades_teacher_update on public.grades;

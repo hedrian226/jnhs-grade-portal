@@ -12,6 +12,7 @@ let enrollments = [];
 let grades = [];
 let pendingImport = [];
 let pendingStudentImport = [];
+let displayedStudentCredentials = [];
 
 function suggestedSchoolYear() {
   const now = new Date();
@@ -127,6 +128,14 @@ function renderEnrollment() {
   setOptions(listFilter, sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "All my sections", selected: currentFilter });
   const sectionId = listFilter.value;
   const visible = sectionId ? enrollments.filter(item => item.section_id === sectionId) : enrollments;
+  const pinListButton = $("#generateSectionPinList");
+  const teacherOwnedStudents = visible.filter(item => item.student?.created_by === sessionContext.user.id);
+  pinListButton.disabled = !sectionId || teacherOwnedStudents.length === 0;
+  pinListButton.title = !sectionId
+    ? "Select one section first"
+    : teacherOwnedStudents.length
+      ? "Generate new PINs and download an Excel list"
+      : "Only the teacher who created a student account can generate its new PIN";
   const body = $("#enrollmentsBody"); body.replaceChildren();
   visible.forEach(enrollment => {
     const row = el("tr");
@@ -262,6 +271,7 @@ async function submitAssignment(event) {
 }
 
 function renderStudentCredentials(credentials) {
+  displayedStudentCredentials = credentials.map(item => ({ ...item }));
   const list = $("#studentCredentialList");
   list.replaceChildren();
   credentials.forEach(item => {
@@ -279,6 +289,7 @@ function renderStudentCredentials(credentials) {
 }
 
 function clearStudentCredentials() {
+  displayedStudentCredentials = [];
   $("#studentCredentialList").replaceChildren();
   $("#studentCredentialCard").classList.add("hidden");
 }
@@ -286,6 +297,54 @@ function clearStudentCredentials() {
 function printStudentCredentials() {
   document.body.classList.add("print-credentials");
   window.print();
+}
+
+function downloadDisplayedStudentPins() {
+  if (!displayedStudentCredentials.length) { showToast("Create or reset PINs first.", "error"); return false; }
+  const rows = [["Student Name", "Student ID / LRN", "6-digit PIN", "Section", "School Year", "Student Login"],
+    ...displayedStudentCredentials.map(item => [
+      item.fullName,
+      item.login,
+      item.studentPin,
+      item.section || "",
+      item.schoolYear || "",
+      `${window.location.origin}/student`
+    ])];
+  return createWorkbook(rows, "Student PINs", "jnhs-student-pin-list.xlsx");
+}
+
+async function generateSectionPinList() {
+  const button = $("#generateSectionPinList");
+  const sectionId = $("#enrollmentListSection").value;
+  const section = sections.find(item => item.id === sectionId);
+  if (!section) { showToast("Select one section first.", "error"); return; }
+  const rows = enrollments.filter(item => item.section_id === sectionId);
+  const ownedCount = rows.filter(item => item.student?.created_by === sessionContext.user.id).length;
+  const otherTeacherCount = rows.length - ownedCount;
+  if (!ownedCount) { showToast("You did not create any student accounts in this section.", "error"); return; }
+  const warning = `Create a new PIN for ${ownedCount} student${ownedCount === 1 ? "" : "s"} in ${section.name}?\n\nTheir current PINs will immediately stop working. The new PIN list will download as an Excel file.${otherTeacherCount ? `\n\n${otherTeacherCount} student${otherTeacherCount === 1 ? "" : "s"} created by another teacher will be skipped.` : ""}`;
+  if (!window.confirm(warning)) return;
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = "Creating PIN list…";
+  try {
+    const result = await callTeacherApi({ action: "reset_section_student_pins", sectionId });
+    const credentials = result.credentials || [];
+    if (!credentials.length) throw new Error("No new PINs were created.");
+    renderStudentCredentials(credentials);
+    const downloaded = downloadDisplayedStudentPins();
+    const notes = [];
+    if (result.skipped) notes.push(`${result.skipped} skipped because another teacher created the account`);
+    if (result.failed) notes.push(`${result.failed} failed`);
+    showToast(`${credentials.length} new PIN${credentials.length === 1 ? "" : "s"} created${downloaded ? " and exported" : "; use Print slips because Excel could not download"}${notes.length ? `. ${notes.join("; ")}.` : "."}`,
+      result.failed ? "error" : "success");
+    $("#studentCredentialCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    showToast(error?.message || "The PIN list could not be created.", "error");
+  } finally {
+    button.textContent = originalText;
+    renderEnrollment();
+  }
 }
 
 async function createStudents(students) {
@@ -353,7 +412,7 @@ async function handleSetupAction(button) {
     button.disabled = true;
     try {
       const result = await callTeacherApi({ action: "reset_student_pin", userId: id });
-      renderStudentCredentials([result.credential]);
+      renderStudentCredentials([{ ...result.credential, section: enrollment.section?.name, schoolYear: enrollment.school_year }]);
       showToast("A new student PIN was generated. Print or give the slip privately.");
     } catch (error) { showToast(error?.message || "The PIN could not be reset.", "error"); }
     finally { button.disabled = false; }
@@ -477,10 +536,11 @@ async function handleGradeAction(button) {
 }
 
 function createWorkbook(rows, sheetName, filename) {
-  if (typeof XLSX === "undefined") { showToast("Excel tools could not load.", "error"); return; }
+  if (typeof XLSX === "undefined") { showToast("Excel tools could not load.", "error"); return false; }
   const worksheet = XLSX.utils.aoa_to_sheet(rows); worksheet["!cols"] = rows[0].map(() => ({ wch: 20 }));
   const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
   XLSX.writeFile(workbook, filename, { compression: true });
+  return true;
 }
 
 function downloadStudentTemplate() {
@@ -671,7 +731,9 @@ async function initialize() {
   $("#createStudentForm").addEventListener("submit", submitCreateStudent);
   $("#enrollmentForm").addEventListener("submit", submitEnrollment);
   $("#enrollmentListSection").addEventListener("change", renderEnrollment);
+  $("#generateSectionPinList").addEventListener("click", generateSectionPinList);
   $("#clearStudentCredentials").addEventListener("click", clearStudentCredentials);
+  $("#downloadStudentCredentials").addEventListener("click", downloadDisplayedStudentPins);
   $("#printStudentCredentials").addEventListener("click", printStudentCredentials);
   window.addEventListener("afterprint", () => document.body.classList.remove("print-credentials"));
   ["#sectionsBody", "#subjectsBody", "#assignmentsBody", "#enrollmentsBody"].forEach(selector => $(selector).addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleSetupAction(button); }));

@@ -22,6 +22,7 @@ Privacy does not depend on having separate HTML pages. Supabase Row Level Securi
 - Five failed attempts lock the account for 15 minutes. The database records failures atomically so simultaneous requests cannot bypass the counter.
 - A random internal Supabase password exists only to support authentication infrastructure. It is never shown or used by a student.
 - The teacher who created the student can generate a replacement PIN. The previous PIN stops working immediately.
+- From **My enrolled students**, the creating teacher can select one section and generate a complete new PIN list as `.xlsx`. This resets those students' previous PINs; existing PINs are never retrievable because only their hashes are stored.
 
 Student PINs do not need to be globally different because the complete credential is **Student ID/LRN + PIN**. Each PIN is generated with a cryptographically secure random number generator.
 
@@ -57,7 +58,7 @@ select public.promote_user_to_admin('administrator@school.edu.ph');
 
 The initial unassigned user remains inactive until this promotion succeeds.
 
-When upgrading a database that already ran the earlier schema, run `supabase/teacher_student_ownership_migration.sql` once before deploying this version. If a teacher sees `permission denied for table grades`, also run `supabase/fix_grade_permissions.sql` once. Do not rerun the full schema for an upgrade.
+When upgrading a database that already ran the earlier schema, run `supabase/teacher_student_ownership_migration.sql` once before deploying this version. If a teacher sees `permission denied for table grades`, run `supabase/fix_grade_permissions.sql`. If saving reaches Supabase but shows `new row violates row-level security policy for table "grades"`, run `supabase/fix_grade_rls_insert.sql`. If removing an enrolled student shows `permission denied for table student_enrollments`, run `supabase/fix_student_enrollment_remove.sql`. Do not rerun the full schema for an upgrade.
 
 ### 2. Prepare the server secrets
 

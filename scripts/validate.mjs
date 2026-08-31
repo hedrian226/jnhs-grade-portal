@@ -8,7 +8,7 @@ const required = [
   "index.html", "admin.html", "teacher.html", "student.html",
   "assets/styles.css", "assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js", "assets/school-logo.png",
   "api/config.js", "api/admin/users.js", "api/student-login.js", "api/_lib/student-credentials.js",
-  "api/teacher/students.js", "supabase/schema.sql", "supabase/teacher_student_ownership_migration.sql", "supabase/fix_grade_permissions.sql",
+  "api/teacher/students.js", "supabase/schema.sql", "supabase/teacher_student_ownership_migration.sql", "supabase/fix_grade_permissions.sql", "supabase/fix_grade_rls_insert.sql", "supabase/fix_student_enrollment_remove.sql",
   ".env.example", "vercel.json", "package.json", "README.md"
 ];
 const failures = [];
@@ -60,6 +60,9 @@ if (!combined.includes('id="createStudentForm"') || !combined.includes('id="stud
 if (combined.includes('id="accountRole"') || combined.includes('id="accountStudentNumber"')) failures.push("The administrator portal still exposes student creation fields.");
 if (!combined.includes('action: "create_teachers"') || !combined.includes('action: "create_students"')) failures.push("Separated administrator/teacher account APIs are missing.");
 if (!combined.includes("grant select, insert, update, delete on table public.grades to authenticated")) failures.push("Authenticated grade table privileges are missing.");
+if (!combined.includes("You can only manage grades for your own class and subject.")) failures.push("Grade ownership trigger protection is missing.");
+if (/grades_teacher_insert[\s\S]{0,500}teacher_owns_assignment\(assignment_id\)/.test(combined)) failures.push("The grade insert policy still contains the redundant assignment check.");
+if (!combined.includes("grant update (active) on table public.student_enrollments to authenticated")) failures.push("Student enrollment removal privilege is missing.");
 
 const teacherHtml = await readFile(path.join(root, "teacher.html"), "utf8");
 const teacherScript = await readFile(path.join(root, "assets/teacher.js"), "utf8");
@@ -67,7 +70,7 @@ const nonTeacherHtml = `${await readFile(path.join(root, "admin.html"), "utf8")}
 if (!teacherHtml.includes('<body class="teacher-easy">')) failures.push("Teacher-only readability mode is missing.");
 if (nonTeacherHtml.includes('class="teacher-easy"')) failures.push("Teacher readability changes leaked into another portal.");
 if (/class combination/i.test(`${teacherHtml}\n${teacherScript}`)) failures.push("The confusing class-combination wording remains in the Teacher Portal.");
-for (const marker of ["teacherNextAction", "enrollmentListSection", "showTeacherPassword", "showNewPasswords", "Duplicate student, class and quarter in file", "The student will be able to see it"]) {
+for (const marker of ["teacherNextAction", "enrollmentListSection", "generateSectionPinList", "downloadStudentCredentials", "reset_section_student_pins", "showTeacherPassword", "showNewPasswords", "Duplicate student, class and quarter in file", "The student will be able to see it"]) {
   if (!`${teacherHtml}\n${teacherScript}`.includes(marker)) failures.push(`Teacher ease-of-use marker is missing: ${marker}`);
 }
 for (const [id, eventName] of [["sectionForm", "submit"], ["subjectForm", "submit"], ["assignmentForm", "submit"], ["createStudentForm", "submit"], ["enrollmentForm", "submit"], ["gradeForm", "submit"], ["studentImportFile", "change"], ["gradeImportFile", "change"]]) {
