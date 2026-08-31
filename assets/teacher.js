@@ -1,0 +1,460 @@
+import {
+  $, $$, clean, normalize, el, setOptions, quarterLabel, formatGrade, formatDate,
+  showToast, openDialog, closeDialog, bindDialogClosers, signInWithRole, restoreRole,
+  signOut, enforcePasswordChange, setCellLabel
+} from "./common.js";
+
+let sessionContext;
+let sections = [];
+let subjects = [];
+let assignments = [];
+let enrollments = [];
+let grades = [];
+let pendingImport = [];
+
+function suggestedSchoolYear() {
+  const now = new Date();
+  const start = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${start}–${start + 1}`;
+}
+
+function switchView(view) {
+  $$(".view").forEach(panel => panel.classList.toggle("active", panel.dataset.page === view));
+  $$(".nav-btn").forEach(button => button.classList.toggle("active", button.dataset.view === view));
+}
+
+function classLabel(assignment) {
+  return `${assignment.section?.name || "Section"} · ${assignment.subject?.name || "Subject"}`;
+}
+
+function assignmentOptions() {
+  return assignments.map(item => ({ id: item.id, name: `${classLabel(item)} · ${item.school_year}` }));
+}
+
+function enrollmentsForAssignment(assignmentId) {
+  const assignment = assignments.find(item => item.id === assignmentId);
+  if (!assignment) return [];
+  return enrollments.filter(item => item.section_id === assignment.section_id && item.school_year === assignment.school_year);
+}
+
+function renderDashboard() {
+  const studentIds = new Set(enrollments.map(item => item.student_id));
+  $("#statSections").textContent = String(sections.length);
+  $("#statSubjects").textContent = String(subjects.length);
+  $("#statEnrolled").textContent = String(studentIds.size);
+  $("#statPublished").textContent = String(grades.filter(item => item.status === "published").length);
+  const container = $("#dashboardAssignments"); container.replaceChildren();
+  assignments.forEach(assignment => {
+    const count = enrollmentsForAssignment(assignment.id).length;
+    const item = el("div", { className: "assignment-item" });
+    item.append(el("strong", { text: classLabel(assignment) }), el("span", { text: `${assignment.school_year} · ${count} enrolled student${count === 1 ? "" : "s"}` }));
+    container.append(item);
+  });
+  if (!assignments.length) container.append(el("div", { className: "empty", text: "No class combinations yet. Open Class Setup to begin." }));
+  $("#dashboardContext").textContent = assignments.length ? `${assignments.length} active class combination${assignments.length === 1 ? "" : "s"}` : "Create your first class to begin.";
+}
+
+function actionButton(text, action, id, danger = false) {
+  const button = el("button", { className: `btn ${danger ? "btn-danger" : "btn-quiet"} btn-small`, text, attrs: { type: "button" } });
+  button.dataset.action = action; button.dataset.id = id;
+  return button;
+}
+
+function renderClassSetup() {
+  const sectionsBody = $("#sectionsBody"); sectionsBody.replaceChildren();
+  sections.forEach(section => {
+    const row = el("tr");
+    const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-section", section.id, true));
+    row.append(setCellLabel(el("td", { text: section.name }), "Section"), setCellLabel(el("td", { text: section.grade_level }), "Grade"), setCellLabel(el("td", { text: section.school_year }), "School year"), action);
+    sectionsBody.append(row);
+  });
+  $("#sectionsEmpty").classList.toggle("hidden", sections.length > 0);
+
+  const subjectsBody = $("#subjectsBody"); subjectsBody.replaceChildren();
+  subjects.forEach(subject => {
+    const row = el("tr");
+    const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-subject", subject.id, true));
+    row.append(setCellLabel(el("td", { text: subject.code }), "Code"), setCellLabel(el("td", { text: subject.name }), "Subject"), setCellLabel(el("td", { text: subject.grade_level }), "Grade"), action);
+    subjectsBody.append(row);
+  });
+  $("#subjectsEmpty").classList.toggle("hidden", subjects.length > 0);
+
+  setOptions($("#assignmentSection"), sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "Select your section" });
+  setOptions($("#assignmentSubject"), subjects, { label: item => `${item.code} · ${item.name}`, placeholder: "Select your subject" });
+  const body = $("#assignmentsBody"); body.replaceChildren();
+  assignments.forEach(assignment => {
+    const row = el("tr");
+    const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-assignment", assignment.id, true));
+    row.append(setCellLabel(el("td", { text: assignment.section?.name || "—" }), "Section"), setCellLabel(el("td", { text: assignment.subject?.name || "—" }), "Subject"), setCellLabel(el("td", { text: assignment.school_year }), "School year"), action);
+    body.append(row);
+  });
+  $("#assignmentsEmpty").classList.toggle("hidden", assignments.length > 0);
+}
+
+function renderEnrollment() {
+  const currentSection = $("#enrollmentSection").value;
+  setOptions($("#enrollmentSection"), sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "Select your section", selected: currentSection });
+  const sectionId = $("#enrollmentSection").value;
+  const visible = sectionId ? enrollments.filter(item => item.section_id === sectionId) : enrollments;
+  const body = $("#enrollmentsBody"); body.replaceChildren();
+  visible.forEach(enrollment => {
+    const row = el("tr");
+    const person = setCellLabel(el("td", { className: "person" }), "Student");
+    person.append(el("strong", { text: enrollment.student?.full_name || "Student" }));
+    const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-enrollment", enrollment.id, true));
+    row.append(person, setCellLabel(el("td", { text: enrollment.student?.student_number || "—" }), "Student ID"), setCellLabel(el("td", { text: enrollment.section?.name || "—" }), "Section"), setCellLabel(el("td", { text: enrollment.school_year }), "School year"), action);
+    body.append(row);
+  });
+  $("#enrollmentsEmpty").classList.toggle("hidden", visible.length > 0);
+}
+
+function gradeStatusPill(status) {
+  return el("span", { className: `pill ${status === "published" ? "pill-green" : "pill-amber"}`, text: status });
+}
+
+function filteredGrades() {
+  const query = normalize($("#gradeSearch").value);
+  const assignmentId = $("#gradeAssignmentFilter").value;
+  const quarter = $("#gradeQuarterFilter").value;
+  const status = $("#gradeStatusFilter").value;
+  return grades.filter(grade => !query || [grade.student?.full_name, grade.student?.student_number].some(value => normalize(value).includes(query)))
+    .filter(grade => !assignmentId || grade.assignment_id === assignmentId)
+    .filter(grade => quarter === "all" || String(grade.quarter) === quarter)
+    .filter(grade => status === "all" || grade.status === status)
+    .sort((a, b) => (a.student?.full_name || "").localeCompare(b.student?.full_name || "") || a.quarter - b.quarter);
+}
+
+function renderGradeFilters() {
+  const current = $("#gradeAssignmentFilter").value;
+  setOptions($("#gradeAssignmentFilter"), assignmentOptions(), { placeholder: "All my classes", selected: current });
+}
+
+function renderGrades() {
+  renderGradeFilters();
+  const visible = filteredGrades();
+  const body = $("#gradesBody"); body.replaceChildren();
+  visible.forEach(grade => {
+    const row = el("tr");
+    const person = setCellLabel(el("td", { className: "person" }), "Student");
+    person.append(el("strong", { text: grade.student?.full_name || "Student" }), el("span", { text: grade.student?.student_number || "—" }));
+    const gradeCell = setCellLabel(el("td"), "Grade"); gradeCell.append(el("span", { className: "grade-value", text: formatGrade(grade.grade) }));
+    const statusCell = setCellLabel(el("td"), "Status"); statusCell.append(gradeStatusPill(grade.status));
+    const action = setCellLabel(el("td"), "Actions");
+    const wrap = el("div", { className: "row-actions" });
+    wrap.append(actionButton(grade.status === "published" ? "Unpublish" : "Publish", "toggle-grade", grade.id), actionButton("Edit", "edit-grade", grade.id), actionButton("Remove", "remove-grade", grade.id, true)); action.append(wrap);
+    row.append(person, setCellLabel(el("td", { text: classLabel(grade.assignment || {}) }), "Class"), setCellLabel(el("td", { text: quarterLabel(grade.quarter) }), "Quarter"), gradeCell, statusCell, setCellLabel(el("td", { text: formatDate(grade.updated_at) }), "Updated"), action);
+    body.append(row);
+  });
+  $("#gradesEmpty").classList.toggle("hidden", visible.length > 0);
+}
+
+function renderAll() {
+  renderDashboard(); renderClassSetup(); renderEnrollment(); renderGrades();
+}
+
+async function loadData() {
+  const client = sessionContext.client;
+  const userId = sessionContext.user.id;
+  const [sectionResult, subjectResult, assignmentResult, gradeResult] = await Promise.all([
+    client.from("sections").select("id,name,grade_level,school_year,active,created_at").eq("created_by", userId).eq("active", true).order("name"),
+    client.from("subjects").select("id,code,name,grade_level,active,created_at").eq("created_by", userId).eq("active", true).order("name"),
+    client.from("teacher_assignments").select("id,teacher_id,section_id,subject_id,school_year,active,section:sections!teacher_assignments_section_id_fkey(id,name,grade_level,school_year),subject:subjects!teacher_assignments_subject_id_fkey(id,code,name,grade_level)").eq("teacher_id", userId).eq("active", true).order("created_at"),
+    client.from("grades").select("id,student_id,teacher_id,assignment_id,quarter,grade,status,remarks,updated_at,student:profiles!grades_student_id_fkey(id,full_name,student_number),assignment:teacher_assignments!grades_assignment_id_fkey(id,section_id,subject_id,school_year,section:sections!teacher_assignments_section_id_fkey(id,name,school_year),subject:subjects!teacher_assignments_subject_id_fkey(id,code,name))").eq("teacher_id", userId).order("updated_at", { ascending: false })
+  ]);
+  for (const result of [sectionResult, subjectResult, assignmentResult, gradeResult]) if (result.error) throw result.error;
+  sections = sectionResult.data || [];
+  subjects = subjectResult.data || [];
+  assignments = assignmentResult.data || [];
+  grades = gradeResult.data || [];
+  if (sections.length) {
+    const enrollmentResult = await client.from("student_enrollments")
+      .select("id,student_id,section_id,school_year,active,student:profiles!student_enrollments_student_id_fkey(id,full_name,student_number),section:sections!student_enrollments_section_id_fkey(id,name,school_year)")
+      .in("section_id", sections.map(item => item.id)).eq("active", true).order("created_at");
+    if (enrollmentResult.error) throw enrollmentResult.error;
+    enrollments = enrollmentResult.data || [];
+  } else enrollments = [];
+  renderAll();
+}
+
+async function submitSection(event) {
+  event.preventDefault();
+  const record = { created_by: sessionContext.user.id, name: clean($("#sectionName").value), grade_level: clean($("#sectionGradeLevel").value), school_year: clean($("#sectionSchoolYear").value), active: true };
+  const errorNode = $("#sectionError"); errorNode.textContent = "";
+  if (!record.name || !record.grade_level || !record.school_year) { errorNode.textContent = "Complete all section fields."; return; }
+  event.submitter.disabled = true;
+  try {
+    const { error } = await sessionContext.client.from("sections").upsert(record, { onConflict: "created_by,name,school_year" });
+    if (error) throw error;
+    event.currentTarget.reset(); $("#sectionSchoolYear").value = suggestedSchoolYear();
+    await loadData(); showToast("Section created.");
+  } catch (error) { errorNode.textContent = error.code === "23505" ? "You already created this section for that school year." : error.message; }
+  finally { event.submitter.disabled = false; }
+}
+
+async function submitSubject(event) {
+  event.preventDefault();
+  const record = { created_by: sessionContext.user.id, code: clean($("#subjectCode").value).toUpperCase(), name: clean($("#subjectName").value), grade_level: clean($("#subjectGradeLevel").value), active: true };
+  const errorNode = $("#subjectError"); errorNode.textContent = "";
+  if (!record.code || !record.name || !record.grade_level) { errorNode.textContent = "Complete all subject fields."; return; }
+  event.submitter.disabled = true;
+  try {
+    const { error } = await sessionContext.client.from("subjects").upsert(record, { onConflict: "created_by,code" });
+    if (error) throw error;
+    event.currentTarget.reset(); await loadData(); showToast("Subject created.");
+  } catch (error) { errorNode.textContent = error.code === "23505" ? "You already created a subject with this code." : error.message; }
+  finally { event.submitter.disabled = false; }
+}
+
+async function submitAssignment(event) {
+  event.preventDefault();
+  const section = sections.find(item => item.id === $("#assignmentSection").value);
+  const subject = subjects.find(item => item.id === $("#assignmentSubject").value);
+  const errorNode = $("#assignmentError"); errorNode.textContent = "";
+  if (!section || !subject) { errorNode.textContent = "Select both a section and subject."; return; }
+  if (normalize(section.grade_level) !== normalize(subject.grade_level)) { errorNode.textContent = "The section and subject grade levels must match."; return; }
+  event.submitter.disabled = true;
+  try {
+    const { error } = await sessionContext.client.from("teacher_assignments").upsert({ teacher_id: sessionContext.user.id, section_id: section.id, subject_id: subject.id, school_year: section.school_year, active: true }, { onConflict: "teacher_id,section_id,subject_id,school_year" });
+    if (error) throw error;
+    await loadData(); showToast("Class combination created.");
+  } catch (error) { errorNode.textContent = error.code === "23505" ? "This class combination already exists." : error.message; }
+  finally { event.submitter.disabled = false; }
+}
+
+async function submitEnrollment(event) {
+  event.preventDefault();
+  const sectionId = $("#enrollmentSection").value;
+  const studentNumber = clean($("#enrollmentStudentNumber").value);
+  const errorNode = $("#enrollmentError"); errorNode.textContent = "";
+  if (!sectionId || !studentNumber) { errorNode.textContent = "Select a section and enter the exact Student ID/LRN."; return; }
+  event.submitter.disabled = true;
+  try {
+    const { error } = await sessionContext.client.rpc("enroll_student_by_number", { p_student_number: studentNumber, p_section_id: sectionId });
+    if (error) throw error;
+    $("#enrollmentStudentNumber").value = ""; await loadData(); showToast("Student enrolled in your section.");
+  } catch (error) { errorNode.textContent = error.message; }
+  finally { event.submitter.disabled = false; }
+}
+
+async function handleSetupAction(button) {
+  const action = button.dataset.action;
+  const id = button.dataset.id;
+  let table;
+  if (action === "remove-section") {
+    if (assignments.some(item => item.section_id === id)) { showToast("Remove the section’s class combinations first.", "error"); return; }
+    table = "sections";
+  } else if (action === "remove-subject") {
+    if (assignments.some(item => item.subject_id === id)) { showToast("Remove the subject’s class combinations first.", "error"); return; }
+    table = "subjects";
+  } else if (action === "remove-assignment") {
+    if (grades.some(item => item.assignment_id === id)) { showToast("This class has grade records and cannot be removed.", "error"); return; }
+    table = "teacher_assignments";
+  } else if (action === "remove-enrollment") {
+    table = "student_enrollments";
+  } else return;
+  if (!window.confirm("Remove this item from your active setup?")) return;
+  button.disabled = true;
+  try {
+    const { error } = await sessionContext.client.from(table).update({ active: false }).eq("id", id);
+    if (error) throw error;
+    await loadData(); showToast("Item removed from active setup.");
+  } catch (error) { showToast(error.message, "error"); }
+  finally { button.disabled = false; }
+}
+
+function populateGradeDialog(grade = null) {
+  $("#gradeForm").reset();
+  $("#editingGradeId").value = grade?.id || "";
+  $("#gradeDialogTitle").textContent = grade ? "Edit grade" : "Add grade";
+  setOptions($("#gradeAssignment"), assignmentOptions(), { placeholder: "Select your class", selected: grade?.assignment_id || "" });
+  if (!grade && assignments.length === 1) $("#gradeAssignment").value = assignments[0].id;
+  populateGradeStudents(grade?.student_id || "", grade?.student || null);
+  $("#gradeQuarter").value = String(grade?.quarter || 1);
+  $("#gradeValue").value = grade?.grade ?? "";
+  $("#gradeStatus").value = grade?.status || "draft";
+  $("#gradeRemarks").value = grade?.remarks || "";
+  $("#gradeFormError").textContent = "";
+}
+
+function populateGradeStudents(selected = "", fallbackStudent = null) {
+  const rows = enrollmentsForAssignment($("#gradeAssignment").value);
+  const items = rows.map(item => item.student).filter(Boolean);
+  if (fallbackStudent && !items.some(item => item.id === fallbackStudent.id)) items.push(fallbackStudent);
+  setOptions($("#gradeStudent"), items, { label: item => `${item.full_name} · ${item.student_number}`, placeholder: rows.length ? "Select an enrolled student" : "No students enrolled", selected });
+}
+
+function openGradeForm(grade = null) {
+  if (!assignments.length) { showToast("Create a class combination first.", "error"); switchView("classes"); return; }
+  populateGradeDialog(grade); openDialog($("#gradeDialog"));
+}
+
+async function saveGrade(event) {
+  event.preventDefault();
+  const id = $("#editingGradeId").value;
+  const assignmentId = $("#gradeAssignment").value;
+  const studentId = $("#gradeStudent").value;
+  const gradeValue = Number($("#gradeValue").value);
+  const record = { teacher_id: sessionContext.user.id, assignment_id: assignmentId, student_id: studentId, quarter: Number($("#gradeQuarter").value), grade: gradeValue, status: $("#gradeStatus").value, remarks: clean($("#gradeRemarks").value) || null };
+  const errorNode = $("#gradeFormError"); errorNode.textContent = "";
+  if (!assignmentId || !studentId) { errorNode.textContent = "Select a class and enrolled student."; return; }
+  if (!Number.isFinite(gradeValue) || gradeValue < 0 || gradeValue > 100) { errorNode.textContent = "Grade must be from 0 to 100."; return; }
+  event.submitter.disabled = true;
+  try {
+    const query = id ? sessionContext.client.from("grades").update(record).eq("id", id) : sessionContext.client.from("grades").insert(record);
+    const { error } = await query;
+    if (error) throw error;
+    closeDialog($("#gradeDialog")); await loadData(); showToast(id ? "Grade updated." : "Grade added.");
+  } catch (error) { errorNode.textContent = error.code === "23505" ? "A grade already exists for this student, class and quarter." : error.message; }
+  finally { event.submitter.disabled = false; }
+}
+
+async function handleGradeAction(button) {
+  const grade = grades.find(item => item.id === button.dataset.id);
+  if (!grade) return;
+  if (button.dataset.action === "edit-grade") { openGradeForm(grade); return; }
+  if (button.dataset.action === "remove-grade" && !window.confirm(`Remove the grade for ${grade.student?.full_name || "this student"}?`)) return;
+  button.disabled = true;
+  try {
+    let result;
+    if (button.dataset.action === "toggle-grade") result = await sessionContext.client.from("grades").update({ status: grade.status === "published" ? "draft" : "published" }).eq("id", grade.id);
+    else if (button.dataset.action === "remove-grade") result = await sessionContext.client.from("grades").delete().eq("id", grade.id);
+    if (result?.error) throw result.error;
+    await loadData(); showToast(button.dataset.action === "remove-grade" ? "Grade removed." : "Grade status updated.");
+  } catch (error) { showToast(error.message, "error"); }
+  finally { button.disabled = false; }
+}
+
+function createWorkbook(rows, sheetName, filename) {
+  if (typeof XLSX === "undefined") { showToast("Excel tools could not load.", "error"); return; }
+  const worksheet = XLSX.utils.aoa_to_sheet(rows); worksheet["!cols"] = rows[0].map(() => ({ wch: 20 }));
+  const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+  XLSX.writeFile(workbook, filename, { compression: true });
+}
+
+function exportGrades() {
+  const rows = [["Student ID", "Student Name", "Section", "Subject", "School Year", "Quarter", "Grade", "Status"], ...filteredGrades().map(item => [item.student?.student_number, item.student?.full_name, item.assignment?.section?.name, item.assignment?.subject?.name, item.assignment?.school_year, quarterLabel(item.quarter), item.grade, item.status])];
+  createWorkbook(rows, "Gradebook", "jnhs-teacher-gradebook.xlsx");
+}
+
+function downloadGradeTemplate() {
+  const assignment = assignments[0];
+  const student = assignment ? enrollmentsForAssignment(assignment.id)[0]?.student : null;
+  const rows = [["Student ID", "Section", "Subject", "Quarter", "Grade", "Status"], [student?.student_number || "", assignment?.section?.name || "", assignment?.subject?.name || "", "First Quarter", 90, "draft"]];
+  createWorkbook(rows, "Grade Import", "jnhs-grade-import-template.xlsx");
+}
+
+function normalizeHeader(value) { return normalize(value).replace(/[^a-z0-9]/g, ""); }
+function parseQuarter(value) {
+  const text = normalize(value);
+  if (["1", "first", "firstquarter"].includes(text.replace(/\s/g, ""))) return 1;
+  if (["2", "second", "secondquarter"].includes(text.replace(/\s/g, ""))) return 2;
+  if (["3", "third", "thirdquarter"].includes(text.replace(/\s/g, ""))) return 3;
+  if (["4", "fourth", "fourthquarter"].includes(text.replace(/\s/g, ""))) return 4;
+  return 0;
+}
+
+async function parseGradeWorkbook(file) {
+  pendingImport = []; $("#gradeImportError").textContent = "";
+  if (!file) return;
+  if (file.name.split(".").pop().toLowerCase() !== "xlsx") { $("#gradeImportError").textContent = "Choose an .xlsx workbook."; return; }
+  if (file.size > 5 * 1024 * 1024) { $("#gradeImportError").textContent = "The workbook is larger than 5 MB."; return; }
+  try {
+    if (typeof XLSX === "undefined") throw new Error("Excel tools could not load.");
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: "", raw: false });
+    const headers = (rows[0] || []).map(normalizeHeader);
+    const index = aliases => headers.findIndex(header => aliases.includes(header));
+    const map = { student: index(["studentid", "studentnumber", "lrn"]), section: index(["section"]), subject: index(["subject"]), quarter: index(["quarter", "period"]), grade: index(["grade", "finalgrade"]), status: index(["status"]) };
+    if ([map.student, map.section, map.subject, map.quarter, map.grade].some(value => value < 0)) throw new Error("Student ID, Section, Subject, Quarter and Grade columns are required.");
+    pendingImport = rows.slice(1).map((row, offset) => {
+      const studentNumber = clean(row[map.student]); const sectionName = clean(row[map.section]); const subjectName = clean(row[map.subject]);
+      const assignment = assignments.find(item => normalize(item.section?.name) === normalize(sectionName) && [normalize(item.subject?.name), normalize(item.subject?.code)].includes(normalize(subjectName)));
+      const enrollment = assignment ? enrollmentsForAssignment(assignment.id).find(item => normalize(item.student?.student_number) === normalize(studentNumber)) : null;
+      const quarter = parseQuarter(row[map.quarter]); const grade = Number(row[map.grade]); const rawStatus = map.status >= 0 ? normalize(row[map.status]) : "draft";
+      const errors = [];
+      if (!assignment) errors.push("Class is not owned by this teacher");
+      if (assignment && !enrollment) errors.push("Student is not enrolled in this section");
+      if (!quarter) errors.push("Quarter is invalid");
+      if (!Number.isFinite(grade) || grade < 0 || grade > 100) errors.push("Grade must be 0–100");
+      if (!["draft", "published", ""].includes(rawStatus)) errors.push("Status must be draft or published");
+      return { rowNumber: offset + 2, studentNumber, sectionName, subjectName, quarter, grade, status: rawStatus === "published" ? "published" : "draft", assignment, enrollment, errors };
+    }).filter(item => item.studentNumber || item.sectionName || item.subjectName);
+    if (pendingImport.length > 2000) throw new Error("Import up to 2,000 grade rows per workbook.");
+    renderGradeImport();
+  } catch (error) { $("#gradeImportError").textContent = error.message; }
+}
+
+function renderGradeImport() {
+  const body = $("#gradeImportBody"); body.replaceChildren();
+  pendingImport.forEach(item => {
+    const row = el("tr");
+    row.append(setCellLabel(el("td", { text: String(item.rowNumber) }), "Row"), setCellLabel(el("td", { text: item.studentNumber }), "Student"), setCellLabel(el("td", { text: `${item.sectionName} · ${item.subjectName}` }), "Class"), setCellLabel(el("td", { text: Number.isFinite(item.grade) ? formatGrade(item.grade) : "—" }), "Grade"), setCellLabel(el("td", { text: item.errors.length ? item.errors.join("; ") : "Ready" }), "Validation"));
+    body.append(row);
+  });
+  const valid = pendingImport.filter(item => item.errors.length === 0).length;
+  $("#gradeImportPreview").classList.toggle("hidden", pendingImport.length === 0);
+  $("#confirmGradeImport").disabled = valid === 0;
+}
+
+function resetGradeImport() {
+  pendingImport = []; $("#gradeImportFile").value = ""; $("#gradeImportPreview").classList.add("hidden"); $("#gradeImportBody").replaceChildren(); $("#gradeImportError").textContent = "";
+}
+
+async function confirmGradeImport() {
+  const records = pendingImport.filter(item => item.errors.length === 0).map(item => ({ teacher_id: sessionContext.user.id, student_id: item.enrollment.student_id, assignment_id: item.assignment.id, quarter: item.quarter, grade: item.grade, status: item.status }));
+  if (!records.length) return;
+  const button = $("#confirmGradeImport"); button.disabled = true;
+  try {
+    const { error } = await sessionContext.client.from("grades").upsert(records, { onConflict: "student_id,assignment_id,quarter" });
+    if (error) throw error;
+    resetGradeImport(); await loadData(); switchView("gradebook"); showToast(`${records.length} grade row${records.length === 1 ? "" : "s"} imported.`);
+  } catch (error) { showToast(error.message, "error"); }
+  finally { button.disabled = false; }
+}
+
+async function openApp(context) {
+  sessionContext = context;
+  await enforcePasswordChange(context.profile);
+  $("#teacherName").textContent = context.profile.full_name;
+  $("#teacherEmailLabel").textContent = context.profile.email || "Teacher account";
+  $("#teacherGreeting").textContent = `Good day, ${context.profile.full_name}.`;
+  $("#teacherAuth").classList.add("hidden"); $("#teacherApp").classList.remove("hidden");
+  await loadData();
+}
+
+async function initialize() {
+  $("#sectionSchoolYear").value = suggestedSchoolYear();
+  bindDialogClosers();
+  $$(".nav-btn").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
+  $$('[data-go]').forEach(button => button.addEventListener("click", () => switchView(button.dataset.go)));
+  $("#sectionForm").addEventListener("submit", submitSection);
+  $("#subjectForm").addEventListener("submit", submitSubject);
+  $("#assignmentForm").addEventListener("submit", submitAssignment);
+  $("#enrollmentForm").addEventListener("submit", submitEnrollment);
+  $("#enrollmentSection").addEventListener("change", renderEnrollment);
+  ["#sectionsBody", "#subjectsBody", "#assignmentsBody", "#enrollmentsBody"].forEach(selector => $(selector).addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleSetupAction(button); }));
+  $("#openGradeDialog").addEventListener("click", () => openGradeForm());
+  $("#gradeAssignment").addEventListener("change", () => populateGradeStudents());
+  $("#gradeForm").addEventListener("submit", saveGrade);
+  $("#gradesBody").addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleGradeAction(button); });
+  ["#gradeSearch", "#gradeAssignmentFilter", "#gradeQuarterFilter", "#gradeStatusFilter"].forEach(selector => $(selector).addEventListener(selector === "#gradeSearch" ? "input" : "change", renderGrades));
+  $("#exportGrades").addEventListener("click", exportGrades);
+  $("#downloadGradeTemplate").addEventListener("click", downloadGradeTemplate);
+  $("#gradeImportFile").addEventListener("change", event => parseGradeWorkbook(event.target.files[0]));
+  $("#cancelGradeImport").addEventListener("click", resetGradeImport);
+  $("#confirmGradeImport").addEventListener("click", confirmGradeImport);
+  ["dragenter", "dragover"].forEach(type => $("#gradeDropZone").addEventListener(type, event => { event.preventDefault(); $("#gradeDropZone").classList.add("drag"); }));
+  ["dragleave", "drop"].forEach(type => $("#gradeDropZone").addEventListener(type, event => { event.preventDefault(); $("#gradeDropZone").classList.remove("drag"); }));
+  $("#gradeDropZone").addEventListener("drop", event => parseGradeWorkbook(event.dataTransfer.files[0]));
+  $("#teacherLogout").addEventListener("click", () => signOut("teacher.html"));
+  $("#teacherLoginForm").addEventListener("submit", async event => {
+    event.preventDefault(); const button = event.submitter; button.disabled = true; $("#teacherLoginError").textContent = "";
+    try { await openApp(await signInWithRole(clean($("#teacherEmail").value), $("#teacherPassword").value, "teacher")); }
+    catch (error) { $("#teacherLoginError").textContent = error?.message || "Sign-in failed."; }
+    finally { button.disabled = false; }
+  });
+  try { const restored = await restoreRole("teacher"); if (restored) await openApp(restored); }
+  catch (error) { $("#teacherLoginError").textContent = error?.message || "The portal could not connect."; }
+}
+
+initialize();

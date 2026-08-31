@@ -1,0 +1,148 @@
+# JNHS Ledger
+
+JNHS Ledger is a separated administrator, teacher, and student grade portal for Jaen National High School. The interface is plain HTML/CSS/JavaScript, Supabase provides authentication and the PostgreSQL database, and Vercel hosts both the static pages and protected server functions.
+
+## Access model
+
+| Role | Sign-in | Can access | Cannot access |
+|---|---|---|---|
+| Administrator | Email + password | Create/reset/deactivate accounts, XLSX account import, printable credential slips, security log, authorized database oversight | Teacher classroom work is not exposed in the Admin Portal UI |
+| Teacher | School email + private password | Sections and subjects created by that teacher, students enrolled in those sections, and grades owned by that teacher | Other teachers' sections, subjects, enrollments, or grades |
+| Student | Student ID/LRN + generated 6-digit PIN | Only that student's published grades | Draft grades, another student's record, teacher tools, or account lists |
+
+Privacy does not depend on having separate HTML pages. Supabase Row Level Security (RLS) enforces these rules on every database request, even if someone tries to bypass the interface.
+
+## Student credential design
+
+- The administrator creates a student individually or imports students from `.xlsx`.
+- The server automatically generates a 6-digit PIN and displays it once for printing.
+- Only an HMAC-SHA-256 hash of the PIN is stored in the profile; the PIN itself is not stored.
+- Students are not forced to change the PIN.
+- Five failed attempts lock the account for 15 minutes. The database records failures atomically so simultaneous requests cannot bypass the counter.
+- A random internal Supabase password exists only to support authentication infrastructure. It is never shown or used by a student.
+- The administrator can generate a replacement PIN. The previous PIN stops working immediately.
+
+Student PINs do not need to be globally different because the complete credential is **Student ID/LRN + PIN**. Each PIN is generated with a cryptographically secure random number generator.
+
+## What teachers configure
+
+Nothing is preloaded or hardcoded. Each teacher:
+
+1. Creates a section with grade level and school year.
+2. Creates a subject with code, name, and grade level.
+3. Combines one of their sections with one of their subjects.
+4. Enrolls an existing student account using the exact Student ID/LRN.
+5. Enters grades manually or imports an `.xlsx` gradebook.
+6. Publishes grades when students should be able to see them.
+
+The section and subject grade levels must match. A teacher cannot pair records owned by another teacher.
+
+## Deploy to Supabase, GitHub, and Vercel
+
+### 1. Create and configure Supabase
+
+1. Create a new Supabase project.
+2. Open **SQL Editor**, paste the complete contents of `supabase/schema.sql`, and run it once.
+3. In **Authentication > Providers**, keep Email enabled for administrator and teacher login.
+4. Disable public user sign-ups in the Supabase authentication settings. Accounts must be created by the administrator workflow.
+5. In **Authentication > Users**, create the first administrator's email/password user.
+6. Return to SQL Editor and run the following with the same email:
+
+```sql
+select public.promote_user_to_admin('administrator@school.edu.ph');
+```
+
+The initial unassigned user remains inactive until this promotion succeeds.
+
+### 2. Prepare the server secrets
+
+Copy `.env.example` to `.env.local` for local development. Obtain the URL, anon key, and service-role key from the Supabase project settings. Generate a new PIN hashing secret, for example:
+
+```bash
+openssl rand -hex 32
+```
+
+Never place `SUPABASE_SERVICE_ROLE_KEY` or `STUDENT_PIN_SECRET` in HTML, browser JavaScript, GitHub commits, screenshots, or variables whose names begin with `NEXT_PUBLIC_`. The anon key is intentionally returned to the browser; RLS is what makes it safe.
+
+### 3. Upload to GitHub
+
+From this project folder:
+
+```bash
+git init
+git add .
+git commit -m "Initial secure JNHS grade portal"
+git branch -M main
+git remote add origin https://github.com/YOUR_ACCOUNT/YOUR_REPOSITORY.git
+git push -u origin main
+```
+
+`index.html` is included at the repository root, so the root Vercel URL opens the role selector. The three role portals remain separate HTML files.
+
+GitHub stores and versions the source code. Do **not** use GitHub Pages for the live portal: GitHub Pages cannot run the protected `/api` functions or safely hold server secrets. Vercel is the live host.
+
+### 4. Deploy with Vercel
+
+1. In Vercel, choose **Add New Project** and import the GitHub repository.
+2. Leave the framework preset as **Other** and the root directory as the repository root.
+3. Add these Production environment variables exactly:
+   - `SUPABASE_URL`
+   - `SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `STUDENT_PIN_SECRET`
+4. Deploy.
+5. Add the final Vercel/custom domain as the Supabase **Site URL**.
+6. Do not connect Preview deployments to the live school database. Use a separate Supabase test project for previews.
+
+Vercel will install `@supabase/supabase-js` for the server functions. Static pages are served directly, and `/api/*` runs only on the server.
+
+## Local QA
+
+Install dependencies and run Vercel's local environment:
+
+```bash
+npm install
+npx vercel dev
+```
+
+Run the included static QA checks:
+
+```bash
+npm test
+```
+
+Opening an HTML file directly with `file://` will not provide `/api/config`; use `vercel dev` for a working local login.
+
+## XLSX formats
+
+Account import accepts up to 500 rows and requires:
+
+| Role | Full Name | Email | Student ID |
+|---|---|---|---|
+| teacher | Required | Required | Blank |
+| student | Required | Blank | Required |
+
+Grade import accepts up to 2,000 rows and requires: `Student ID`, `Section`, `Subject`, `Quarter`, and `Grade`. `Status` is optional and defaults to `draft`. Format Student ID/LRN cells as **Text** in Excel when leading zeroes must be preserved.
+
+The application intentionally supports `.xlsx` only; CSV import/export is not included.
+
+## Before real student data is added
+
+- Test one administrator, two teachers, and two students in a separate Supabase test project.
+- Verify Teacher A cannot query or see Teacher B's section, subject, enrollment, or grade.
+- Verify a student sees only their own **published** grades and no drafts.
+- Verify five wrong PINs produce a 15-minute lock and an admin PIN reset clears the lock.
+- Print and distribute credential slips privately; clear them from the screen afterward.
+- Enable Supabase backups appropriate to the school's retention policy.
+- Configure Vercel Firewall/rate limiting for `/api/student-login` to reduce automated lockout abuse.
+- Restrict access to the Supabase and Vercel projects with staff MFA and the fewest necessary project members.
+- Complete a Data Privacy Act review and obtain school approval before storing real learner records.
+
+## Important operational notes
+
+- Never edit RLS policies casually or use the service-role key in front-end code.
+- Deactivation and required teacher password changes are enforced by RLS, so an already-open session loses academic access immediately.
+- Losing `STUDENT_PIN_SECRET` makes existing student PINs unverifiable. Store it in an approved password manager and secure backup.
+- Changing `STUDENT_PIN_SECRET` requires the administrator to reset every student PIN.
+- The security log records account creation, credential resets, activation changes, and student lockouts; it never stores generated passwords or PINs.
+- Teacher password recovery is administrator-assisted in this version. Student PIN recovery is always administrator-assisted.

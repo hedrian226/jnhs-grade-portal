@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Jaen National High School student grade portal">
+  <title>Student Portal — Jaen National High School</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <div class="setup-banner">Student privacy · Database rules return only your own published grades</div>
+  <main id="studentAuth" class="auth-layout">
+    <section class="auth-story" aria-labelledby="studentAuthTitle">
+      <div class="brand-lockup"><div class="brand-logo" aria-hidden="true"></div><div class="brand-copy"><strong>JNHS Ledger</strong><span>Student portal</span></div></div>
+      <div class="story-copy"><p class="eyebrow">Your academic record</p><h1 id="studentAuthTitle">Published results, clearly presented.</h1><p>Sign in with your Student ID and private 6-digit PIN to review only the grades released to your account.</p></div>
+      <div class="auth-foot">Jaen National High School · Student access</div>
+    </section>
+    <section class="auth-main" aria-labelledby="studentLoginHeading">
+      <div class="auth-card">
+        <a class="home-link" href="index.html">← Portal home</a>
+        <h2 id="studentLoginHeading">Student sign in</h2>
+        <p>Use the Student ID/LRN and unique 6-digit PIN issued to you.</p>
+        <form id="studentLoginForm" class="form-stack" novalidate>
+          <div class="field"><label for="studentNumber">Student ID / LRN</label><input class="input" id="studentNumber" maxlength="64" autocomplete="username" required></div>
+          <div class="field"><label for="studentPin">6-digit PIN</label><input class="input" type="password" id="studentPin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="current-password" required></div>
+          <p class="form-error" id="studentLoginError" role="alert" aria-live="polite"></p>
+          <button class="btn btn-primary btn-full" type="submit">View published grades</button>
+        </form>
+        <div class="help-box">The system generates your PIN automatically. After five incorrect attempts, login is temporarily locked for 15 minutes.</div>
+      </div>
+    </section>
+  </main>
+
+  <div id="studentApp" class="app hidden">
+    <header class="app-header">
+      <div class="brand-lockup"><div class="brand-logo" aria-hidden="true"></div><div class="brand-copy"><strong>JNHS Ledger</strong><span>Student portal</span></div></div>
+      <div class="app-header-actions"><div class="profile-chip"><strong id="studentHeaderName">Student</strong><span id="studentHeaderId">Student account</span></div><button class="btn btn-secondary btn-small" type="button" id="studentLogout">Sign out</button></div>
+    </header>
+    <main class="student-main">
+      <section class="student-welcome" aria-labelledby="studentWelcomeName">
+        <div><p class="eyebrow">Published academic record</p><h1 id="studentWelcomeName">Student name</h1><p id="studentWelcomeMeta">Student ID / LRN</p></div>
+        <div class="student-summary"><div><span>Average</span><strong id="studentAverage">—</strong></div><div><span>Published subjects</span><strong id="studentSubjectCount">0</strong></div><div><span>Standing</span><strong id="studentStanding">—</strong></div></div>
+      </section>
+      <section class="card student-grades">
+        <div class="card-head"><h2>Published grades</h2><div class="actions"><label class="sr-only" for="studentQuarterFilter">Quarter</label><select id="studentQuarterFilter"><option value="all">All quarters</option><option value="1">First Quarter</option><option value="2">Second Quarter</option><option value="3">Third Quarter</option><option value="4">Fourth Quarter</option></select><button class="btn btn-secondary btn-small" type="button" id="printGrades">Print</button></div></div>
+        <div class="table-wrap responsive-table"><table><thead><tr><th>Subject</th><th>Section</th><th>School year</th><th>Quarter</th><th>Grade</th><th>Remarks</th></tr></thead><tbody id="studentGradesBody"></tbody></table></div>
+        <div id="studentGradesEmpty" class="empty hidden"><strong>No published grades</strong><span>Your teachers have not published grades for this selection yet.</span></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="assets/student.js"></script>
+</body>
+</html>

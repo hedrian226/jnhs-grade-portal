@@ -1,0 +1,16 @@
+{
+  "name": "jaen-grade-portal",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Secure role-based grade portal for Jaen National High School",
+  "scripts": {
+    "test": "node scripts/validate.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.49.1"
+  }
+}

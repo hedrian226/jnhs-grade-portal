@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Jaen National High School teacher grade portal">
+  <title>Teacher Portal — Jaen National High School</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="setup-banner">Teacher-owned academic setup · Sections and subjects are loaded from Supabase, never hardcoded</div>
+
+  <main id="teacherAuth" class="auth-layout">
+    <section class="auth-story" aria-labelledby="teacherAuthTitle">
+      <div class="brand-lockup"><div class="brand-logo" aria-hidden="true"></div><div class="brand-copy"><strong>JNHS Ledger</strong><span>Teacher portal</span></div></div>
+      <div class="story-copy"><p class="eyebrow">Your classes, your workspace</p><h1 id="teacherAuthTitle">Create and manage only what belongs to you.</h1><p>Build your sections and subjects, enroll students, validate Excel records and publish grades securely.</p></div>
+      <div class="auth-foot">Jaen National High School · Teacher access</div>
+    </section>
+    <section class="auth-main" aria-labelledby="teacherLoginHeading">
+      <div class="auth-card">
+        <a class="home-link" href="index.html">← Portal home</a>
+        <h2 id="teacherLoginHeading">Teacher sign in</h2>
+        <p>Use the school email and private password issued to your account.</p>
+        <form id="teacherLoginForm" class="form-stack" novalidate>
+          <div class="field"><label for="teacherEmail">School email</label><input class="input" type="email" id="teacherEmail" maxlength="254" autocomplete="username" required></div>
+          <div class="field"><label for="teacherPassword">Password</label><input class="input" type="password" id="teacherPassword" autocomplete="current-password" required></div>
+          <p class="form-error" id="teacherLoginError" role="alert" aria-live="polite"></p>
+          <button class="btn btn-primary btn-full" type="submit">Open Teacher Portal</button>
+        </form>
+        <div class="help-box">New teachers receive a temporary password from the administrator and must replace it during their first login.</div>
+      </div>
+    </section>
+  </main>
+
+  <div id="teacherApp" class="app hidden">
+    <header class="app-header">
+      <div class="brand-lockup"><div class="brand-logo" aria-hidden="true"></div><div class="brand-copy"><strong>JNHS Ledger</strong><span>Teacher portal</span></div></div>
+      <div class="app-header-actions"><div class="profile-chip"><strong id="teacherName">Teacher</strong><span id="teacherEmailLabel">Teacher account</span></div><button class="btn btn-secondary btn-small" type="button" id="teacherLogout">Sign out</button></div>
+    </header>
+    <div class="app-layout">
+      <aside class="sidebar" aria-label="Teacher navigation">
+        <nav class="nav-list">
+          <button class="nav-btn active" type="button" data-view="dashboard">Dashboard</button>
+          <button class="nav-btn" type="button" data-view="classes">Class Setup</button>
+          <button class="nav-btn" type="button" data-view="enrollment">Students</button>
+          <button class="nav-btn" type="button" data-view="gradebook">Gradebook</button>
+          <button class="nav-btn" type="button" data-view="import">XLSX Import</button>
+        </nav>
+        <div class="sidebar-note"><strong>Your data only</strong><br>Database rules limit this portal to sections, subjects, students and grades owned by your teacher account.</div>
+      </aside>
+
+      <main class="content">
+        <section class="view active" data-page="dashboard">
+          <div class="page-head"><div><h1 id="teacherGreeting">Teacher dashboard</h1><p id="dashboardContext">Create your first class to begin.</p></div><div class="actions"><button class="btn btn-primary" type="button" data-go="classes">Set up classes</button></div></div>
+          <div class="stats">
+            <div class="stat-card"><span>My sections</span><strong id="statSections">0</strong></div>
+            <div class="stat-card"><span>My subjects</span><strong id="statSubjects">0</strong></div>
+            <div class="stat-card"><span>Enrolled students</span><strong id="statEnrolled">0</strong></div>
+            <div class="stat-card"><span>Published grades</span><strong id="statPublished">0</strong></div>
+          </div>
+          <div class="grid-2">
+            <article class="card"><div class="card-head"><h2>My class combinations</h2></div><div id="dashboardAssignments" class="card-body assignment-summary"></div></article>
+            <article class="card"><div class="card-head"><h2>Getting started</h2></div><div class="card-body assignment-summary"><div class="assignment-item"><strong>1. Create a section</strong><span>Add the class name, grade level and school year.</span></div><div class="assignment-item"><strong>2. Create a subject</strong><span>Add the subjects you personally teach.</span></div><div class="assignment-item"><strong>3. Combine and enroll</strong><span>Pair the section and subject, then add students by Student ID.</span></div></div></article>
+          </div>
+        </section>
+
+        <section class="view" data-page="classes">
+          <div class="page-head"><div><h1>Class Setup</h1><p>Create your own sections and subjects. Nothing here is hardcoded.</p></div></div>
+          <div class="grid-2">
+            <article class="card">
+              <div class="card-head"><h2>My sections</h2></div>
+              <form id="sectionForm" class="card-body form-stack" novalidate>
+                <div class="form-row"><div class="field"><label for="sectionName">Section name</label><input class="input" id="sectionName" maxlength="120" placeholder="e.g. Grade 9 - Rizal" required></div><div class="field"><label for="sectionGradeLevel">Grade level</label><input class="input" id="sectionGradeLevel" maxlength="40" placeholder="e.g. Grade 9" required></div></div>
+                <div class="field"><label for="sectionSchoolYear">School year</label><input class="input" id="sectionSchoolYear" maxlength="30" placeholder="e.g. 2026–2027" required></div>
+                <p class="form-error" id="sectionError" role="alert"></p><button class="btn btn-primary" type="submit">Add section</button>
+              </form>
+              <div class="table-wrap responsive-table"><table><thead><tr><th>Section</th><th>Grade</th><th>School year</th><th>Action</th></tr></thead><tbody id="sectionsBody"></tbody></table></div>
+              <div id="sectionsEmpty" class="empty"><strong>No sections yet</strong><span>Create the first section above.</span></div>
+            </article>
+
+            <article class="card">
+              <div class="card-head"><h2>My subjects</h2></div>
+              <form id="subjectForm" class="card-body form-stack" novalidate>
+                <div class="form-row"><div class="field"><label for="subjectCode">Subject code</label><input class="input" id="subjectCode" maxlength="30" placeholder="e.g. MATH9" required></div><div class="field"><label for="subjectGradeLevel">Grade level</label><input class="input" id="subjectGradeLevel" maxlength="40" placeholder="e.g. Grade 9" required></div></div>
+                <div class="field"><label for="subjectName">Subject name</label><input class="input" id="subjectName" maxlength="120" placeholder="e.g. Mathematics 9" required></div>
+                <p class="form-error" id="subjectError" role="alert"></p><button class="btn btn-primary" type="submit">Add subject</button>
+              </form>
+              <div class="table-wrap responsive-table"><table><thead><tr><th>Code</th><th>Subject</th><th>Grade</th><th>Action</th></tr></thead><tbody id="subjectsBody"></tbody></table></div>
+              <div id="subjectsEmpty" class="empty"><strong>No subjects yet</strong><span>Create the first subject above.</span></div>
+            </article>
+          </div>
+
+          <article class="card" style="margin-top:18px">
+            <div class="card-head"><h2>My class combinations</h2></div>
+            <form id="assignmentForm" class="card-body form-row three" novalidate>
+              <div class="field"><label for="assignmentSection">Section</label><select id="assignmentSection" required></select></div>
+              <div class="field"><label for="assignmentSubject">Subject</label><select id="assignmentSubject" required></select></div>
+              <div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="submit">Create combination</button></div>
+              <p class="form-error" id="assignmentError" role="alert"></p>
+            </form>
+            <div class="table-wrap responsive-table"><table><thead><tr><th>Section</th><th>Subject</th><th>School year</th><th>Action</th></tr></thead><tbody id="assignmentsBody"></tbody></table></div>
+            <div id="assignmentsEmpty" class="empty"><strong>No class combinations</strong><span>Create a section and subject, then combine them here.</span></div>
+          </article>
+        </section>
+
+        <section class="view" data-page="enrollment">
+          <div class="page-head"><div><h1>Students in my sections</h1><p>Enroll an existing student account using the exact Student ID/LRN.</p></div></div>
+          <div class="grid-2">
+            <article class="card"><div class="card-head"><h2>Enroll student</h2></div><form id="enrollmentForm" class="card-body form-stack" novalidate><div class="field"><label for="enrollmentSection">My section</label><select id="enrollmentSection" required></select></div><div class="field"><label for="enrollmentStudentNumber">Student ID / LRN</label><input class="input" id="enrollmentStudentNumber" maxlength="64" autocomplete="off" required><small>The administrator must create the student account first.</small></div><p class="form-error" id="enrollmentError" role="alert"></p><button class="btn btn-primary" type="submit">Enroll student</button></form></article>
+            <article class="card"><div class="card-head"><h2>Enrollment guidance</h2></div><div class="card-body assignment-summary"><div class="assignment-item"><strong>Exact lookup only</strong><span>The system does not expose a public list of all students. Enter the exact Student ID.</span></div><div class="assignment-item"><strong>Section ownership</strong><span>You can enroll students only into sections created by your account.</span></div><div class="assignment-item"><strong>Safe removal</strong><span>Removing enrollment does not delete the student’s account.</span></div></div></article>
+          </div>
+          <article class="card" style="margin-top:18px"><div class="card-head"><h2 id="enrollmentTableTitle">Enrolled students</h2></div><div class="table-wrap responsive-table"><table><thead><tr><th>Student</th><th>Student ID</th><th>Section</th><th>School year</th><th>Action</th></tr></thead><tbody id="enrollmentsBody"></tbody></table></div><div id="enrollmentsEmpty" class="empty"><strong>No students enrolled</strong><span>Choose a section and enroll a student above.</span></div></article>
+        </section>
+
+        <section class="view" data-page="gradebook">
+          <div class="page-head"><div><h1>Gradebook</h1><p>Only your class combinations and enrolled students are available.</p></div><div class="actions"><button class="btn btn-secondary" type="button" id="exportGrades">Export XLSX</button><button class="btn btn-primary" type="button" id="openGradeDialog">Add grade</button></div></div>
+          <article class="card">
+            <div class="filters"><input class="input" type="search" id="gradeSearch" placeholder="Search student or ID" aria-label="Search grades"><select id="gradeAssignmentFilter" aria-label="Filter by class"></select><select id="gradeQuarterFilter" aria-label="Filter by quarter"><option value="all">All quarters</option><option value="1">First Quarter</option><option value="2">Second Quarter</option><option value="3">Third Quarter</option><option value="4">Fourth Quarter</option></select><select id="gradeStatusFilter" aria-label="Filter by status"><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select></div>
+            <div class="table-wrap responsive-table"><table><thead><tr><th>Student</th><th>Class</th><th>Quarter</th><th>Grade</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead><tbody id="gradesBody"></tbody></table></div>
+            <div id="gradesEmpty" class="empty"><strong>No grade records</strong><span>Add a grade or adjust the filters.</span></div>
+          </article>
+        </section>
+
+        <section class="view" data-page="import">
+          <div class="page-head"><div><h1>Import grades from Excel</h1><p>Rows are accepted only when the section, subject and student belong to your account.</p></div><div class="actions"><button class="btn btn-secondary" type="button" id="downloadGradeTemplate">Download XLSX template</button></div></div>
+          <article class="card"><div class="card-body"><label class="drop-zone" id="gradeDropZone" for="gradeImportFile"><span><strong>Choose an XLSX workbook</strong>Student ID, Section, Subject, Quarter, Grade and Status<br><br><span class="btn btn-primary">Choose file</span></span></label><input class="hidden" type="file" id="gradeImportFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><p class="form-error" id="gradeImportError" role="alert"></p></div></article>
+          <article id="gradeImportPreview" class="card hidden" style="margin-top:18px"><div class="card-head"><h2>Import validation</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="cancelGradeImport">Cancel</button><button class="btn btn-primary btn-small" type="button" id="confirmGradeImport">Import valid rows</button></div></div><div class="table-wrap responsive-table"><table><thead><tr><th>Row</th><th>Student</th><th>Class</th><th>Grade</th><th>Validation</th></tr></thead><tbody id="gradeImportBody"></tbody></table></div></article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="gradeDialog" aria-labelledby="gradeDialogTitle">
+    <div class="dialog-head"><div><h2 id="gradeDialogTitle">Add grade</h2><p>Select one of your class combinations and an enrolled student.</p></div><button class="btn btn-quiet btn-small" type="button" data-close-dialog="gradeDialog" aria-label="Close">✕</button></div>
+    <form id="gradeForm">
+      <div class="dialog-body"><input type="hidden" id="editingGradeId"><div class="field"><label for="gradeAssignment">Class combination</label><select id="gradeAssignment" required></select></div><div class="field"><label for="gradeStudent">Student</label><select id="gradeStudent" required></select></div><div class="form-row three"><div class="field"><label for="gradeQuarter">Quarter</label><select id="gradeQuarter"><option value="1">First Quarter</option><option value="2">Second Quarter</option><option value="3">Third Quarter</option><option value="4">Fourth Quarter</option></select></div><div class="field"><label for="gradeValue">Grade</label><input class="input" type="number" id="gradeValue" min="0" max="100" step="0.01" required></div><div class="field"><label for="gradeStatus">Status</label><select id="gradeStatus"><option value="draft">Draft</option><option value="published">Published</option></select></div></div><div class="field"><label for="gradeRemarks">Remarks (optional)</label><textarea id="gradeRemarks" maxlength="500"></textarea></div><p class="form-error" id="gradeFormError" role="alert"></p></div>
+      <div class="dialog-actions"><button class="btn btn-secondary" type="button" data-close-dialog="gradeDialog">Cancel</button><button class="btn btn-primary" type="submit">Save grade</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="passwordChangeDialog" aria-labelledby="passwordChangeTitle"><div class="dialog-head"><div><h2 id="passwordChangeTitle">Create a new private password</h2><p>Replace the temporary password before continuing.</p></div></div><form id="passwordChangeForm"><div class="dialog-body"><div class="field"><label for="newPassword">New password</label><input class="input" type="password" id="newPassword" autocomplete="new-password" required></div><div class="field"><label for="confirmNewPassword">Confirm new password</label><input class="input" type="password" id="confirmNewPassword" autocomplete="new-password" required></div><p class="form-error" id="passwordChangeError" role="alert"></p></div><div class="dialog-actions"><button class="btn btn-primary" type="submit">Save new password</button></div></form></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="assets/teacher.js"></script>
+</body>
+</html>
