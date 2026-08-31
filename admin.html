@@ -42,11 +42,11 @@
       <aside class="sidebar" aria-label="Administrator navigation">
         <nav class="nav-list">
           <button class="nav-btn active" type="button" data-view="overview">Overview</button>
-          <button class="nav-btn" type="button" data-view="accounts">Accounts</button>
-          <button class="nav-btn" type="button" data-view="import">XLSX Import</button>
+          <button class="nav-btn" type="button" data-view="accounts">Teachers</button>
+          <button class="nav-btn" type="button" data-view="import">Teacher XLSX</button>
           <button class="nav-btn" type="button" data-view="audit">Security Log</button>
         </nav>
-        <div class="sidebar-note"><strong>Academic ownership</strong><br>Teachers create their own sections, subjects and class combinations. Administrators manage accounts and security.</div>
+        <div class="sidebar-note"><strong>Account ownership</strong><br>Administrators manage teacher access. Teachers create students inside their own sections.</div>
       </aside>
 
       <main class="content">
@@ -54,61 +54,59 @@
           <div class="page-head"><div><h1>Account overview</h1><p>Current active accounts and recent security activity.</p></div><div class="actions"><button class="btn btn-primary" type="button" data-go="accounts">Create account</button></div></div>
           <div class="stats">
             <div class="stat-card"><span>Teachers</span><strong id="statTeachers">0</strong></div>
-            <div class="stat-card"><span>Students</span><strong id="statStudents">0</strong></div>
-            <div class="stat-card"><span>Active accounts</span><strong id="statActive">0</strong></div>
-            <div class="stat-card"><span>Teacher password changes</span><strong id="statPasswordChanges">0</strong></div>
+            <div class="stat-card"><span>Active teachers</span><strong id="statActive">0</strong></div>
+            <div class="stat-card"><span>First-login pending</span><strong id="statPasswordChanges">0</strong></div>
+            <div class="stat-card"><span>Deactivated</span><strong id="statInactive">0</strong></div>
           </div>
           <div class="grid-2">
-            <article class="card"><div class="card-head"><h2>Administrator responsibilities</h2></div><div class="card-body"><div class="assignment-summary"><div class="assignment-item"><strong>Create accounts</strong><span>Issue individual teacher passwords and student PINs.</span></div><div class="assignment-item"><strong>Protect access</strong><span>Reset credentials or deactivate compromised accounts.</span></div><div class="assignment-item"><strong>Review activity</strong><span>Monitor security-sensitive account changes.</span></div></div></div></article>
+            <article class="card"><div class="card-head"><h2>Administrator responsibilities</h2></div><div class="card-body"><div class="assignment-summary"><div class="assignment-item"><strong>Create teachers</strong><span>Issue temporary teacher passwords individually or through XLSX import.</span></div><div class="assignment-item"><strong>Protect teacher access</strong><span>Reset passwords or deactivate compromised teacher accounts.</span></div><div class="assignment-item"><strong>Review activity</strong><span>Monitor security-sensitive teacher and student account events.</span></div></div></div></article>
             <article class="card"><div class="card-head"><h2>Recent security events</h2></div><div id="recentAudit" class="card-body assignment-summary"></div></article>
           </div>
         </section>
 
         <section class="view" data-page="accounts">
-          <div class="page-head"><div><h1>Teacher and student accounts</h1><p>Create credentials, reset teacher passwords or student PINs, and control access.</p></div></div>
+          <div class="page-head"><div><h1>Teacher accounts</h1><p>Create teacher credentials, reset passwords and control teacher access. Teachers create student accounts in their own portal.</p></div></div>
           <div class="grid-2">
             <article class="card">
-              <div class="card-head"><h2>Create account</h2></div>
+              <div class="card-head"><h2>Create teacher account</h2></div>
               <form id="createAccountForm" class="card-body form-stack" novalidate>
-                <div class="field"><label for="accountRole">Account role</label><select id="accountRole"><option value="teacher">Teacher</option><option value="student">Student</option></select></div>
-                <div class="field"><label for="accountFullName">Full name</label><input class="input" id="accountFullName" maxlength="120" autocomplete="off" required></div>
-                <div class="field" id="accountEmailGroup"><label for="accountEmail">School email</label><input class="input" type="email" id="accountEmail" maxlength="254" autocomplete="off"><small>Teachers use this email to sign in.</small></div>
-                <div class="field hidden" id="accountStudentGroup"><label for="accountStudentNumber">Student ID / LRN</label><input class="input" id="accountStudentNumber" maxlength="64" autocomplete="off"><small>Students use this ID instead of an email address.</small></div>
+                <div class="field"><label for="accountFullName">Teacher’s full name</label><input class="input" id="accountFullName" maxlength="120" autocomplete="off" required></div>
+                <div class="field"><label for="accountEmail">School email</label><input class="input" type="email" id="accountEmail" maxlength="254" autocomplete="off" required><small>This unique email is used for teacher sign-in.</small></div>
                 <p class="form-error" id="createAccountError" role="alert" aria-live="polite"></p>
-                <button class="btn btn-primary" type="submit">Create account and credentials</button>
+                <button class="btn btn-primary" type="submit">Create teacher and password</button>
               </form>
             </article>
             <article id="credentialCard" class="card credentials hidden">
               <div class="card-head"><h2>Account credential slips</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="clearCredentials">Clear</button><button class="btn btn-primary btn-small" type="button" id="printCredentials">Print slips</button></div></div>
-              <div class="card-body"><p class="section-note">Give each credential privately. Generated teacher passwords and student PINs will not be shown again after leaving this result.</p><div id="credentialList" class="credentials-list"></div></div>
+              <div class="card-body"><p class="section-note">Give each credential privately. Generated teacher passwords will not be shown again after leaving this result.</p><div id="credentialList" class="credentials-list"></div></div>
             </article>
           </div>
 
           <article class="card" style="margin-top:18px">
-            <div class="card-head"><h2>All accounts</h2><div class="actions"><input class="input" id="accountSearch" type="search" placeholder="Search name, email or Student ID" aria-label="Search accounts"></div></div>
+            <div class="card-head"><h2>All teachers</h2><div class="actions"><input class="input" id="accountSearch" type="search" placeholder="Search teacher name or email" aria-label="Search teachers"></div></div>
             <div class="table-wrap responsive-table"><table><thead><tr><th>Name</th><th>Role</th><th>Login</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody id="accountsBody"></tbody></table></div>
-            <div id="accountsEmpty" class="empty hidden"><strong>No matching accounts</strong><span>Create an account or change the search.</span></div>
+            <div id="accountsEmpty" class="empty hidden"><strong>No matching teachers</strong><span>Create a teacher account or change the search.</span></div>
           </article>
         </section>
 
         <section class="view" data-page="import">
-          <div class="page-head"><div><h1>Import accounts from Excel</h1><p>Create up to 500 teacher and student accounts from one validated `.xlsx` workbook, then print all generated credential slips.</p></div><div class="actions"><button class="btn btn-secondary" type="button" id="downloadAccountTemplate">Download XLSX template</button></div></div>
+          <div class="page-head"><div><h1>Import teachers from Excel</h1><p>Create up to 500 teacher accounts from one validated `.xlsx` workbook, then print all generated password slips.</p></div><div class="actions"><button class="btn btn-secondary" type="button" id="downloadAccountTemplate">Download XLSX template</button></div></div>
           <article class="card">
             <div class="card-body">
-              <label class="drop-zone" id="accountDropZone" for="accountImportFile"><span><strong>Choose an XLSX workbook</strong>Required columns: Role, Full Name, Email or Student ID<br><br><span class="btn btn-primary">Choose file</span></span></label>
+              <label class="drop-zone" id="accountDropZone" for="accountImportFile"><span><strong>Choose an XLSX workbook</strong>Required columns: Full Name and Email<br><br><span class="btn btn-primary">Choose file</span></span></label>
               <input class="hidden" type="file" id="accountImportFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
               <p class="form-error" id="accountImportError" role="alert" aria-live="polite"></p>
             </div>
           </article>
           <article id="accountImportPreview" class="card hidden" style="margin-top:18px">
-            <div class="card-head"><h2>Validated accounts</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="cancelAccountImport">Cancel</button><button class="btn btn-primary btn-small" type="button" id="confirmAccountImport">Create accounts</button></div></div>
-            <div class="table-wrap responsive-table"><table><thead><tr><th>Row</th><th>Role</th><th>Name</th><th>Login</th><th>Validation</th></tr></thead><tbody id="accountImportBody"></tbody></table></div>
+            <div class="card-head"><h2>Validated teachers</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="cancelAccountImport">Cancel</button><button class="btn btn-primary btn-small" type="button" id="confirmAccountImport">Create teachers</button></div></div>
+            <div class="table-wrap responsive-table"><table><thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Validation</th></tr></thead><tbody id="accountImportBody"></tbody></table></div>
           </article>
         </section>
 
         <section class="view" data-page="audit">
-          <div class="page-head"><div><h1>Security log</h1><p>Account creation, teacher password resets, student PIN resets and access-status changes.</p></div></div>
-          <article class="card"><div class="table-wrap responsive-table"><table><thead><tr><th>Date</th><th>Administrator</th><th>Action</th><th>Details</th></tr></thead><tbody id="auditBody"></tbody></table></div><div id="auditEmpty" class="empty hidden"><strong>No security events yet</strong></div></article>
+          <div class="page-head"><div><h1>Security log</h1><p>Teacher account changes and teacher-owned student credential events.</p></div></div>
+          <article class="card"><div class="table-wrap responsive-table"><table><thead><tr><th>Date</th><th>Actor</th><th>Action</th><th>Details</th></tr></thead><tbody id="auditBody"></tbody></table></div><div id="auditEmpty" class="empty hidden"><strong>No security events yet</strong></div></article>
         </section>
       </main>
     </div>

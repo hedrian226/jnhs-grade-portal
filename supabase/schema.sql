@@ -15,6 +15,7 @@ end $$;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
+  created_by uuid constraint profiles_created_by_fkey references public.profiles(id) on delete set null,
   role public.app_role not null default 'student',
   full_name text not null,
   email text,
@@ -36,6 +37,13 @@ create table if not exists public.profiles (
     or (role <> 'student' and student_number is null)
   )
 );
+
+alter table public.profiles add column if not exists created_by uuid;
+do $$ begin
+  alter table public.profiles
+    add constraint profiles_created_by_fkey foreign key (created_by) references public.profiles(id) on delete set null;
+exception when duplicate_object then null;
+end $$;
 
 create table if not exists public.sections (
   id uuid primary key default gen_random_uuid(),
@@ -128,6 +136,10 @@ values (true, 'Jaen National High School', 75)
 on conflict (id) do nothing;
 
 create index if not exists profiles_role_idx on public.profiles(role);
+create index if not exists profiles_created_by_idx on public.profiles(created_by);
+create unique index if not exists profiles_student_number_normalized_key
+  on public.profiles (lower(trim(student_number)))
+  where role = 'student' and student_number is not null;
 create index if not exists sections_created_by_idx on public.sections(created_by);
 create index if not exists subjects_created_by_idx on public.subjects(created_by);
 create index if not exists teacher_assignments_teacher_idx on public.teacher_assignments(teacher_id);
@@ -409,7 +421,7 @@ begin
   if public.current_role() <> 'teacher' then raise exception 'Teacher access is required.'; end if;
   select school_year into target_year from public.sections where id = p_section_id and created_by = auth.uid() and active = true;
   if target_year is null then raise exception 'The section is not owned by this teacher.'; end if;
-  select id into target_student from public.profiles where student_number = trim(p_student_number) and role = 'student' and active = true;
+  select id into target_student from public.profiles where lower(trim(student_number)) = lower(trim(p_student_number)) and role = 'student' and active = true;
   if target_student is null then raise exception 'No active student account matches that Student ID/LRN.'; end if;
   insert into public.student_enrollments (student_id, section_id, school_year, created_by, active)
   values (target_student, p_section_id, target_year, auth.uid(), true)
@@ -628,7 +640,7 @@ revoke all on public.grades from anon, authenticated;
 revoke all on public.school_settings from anon, authenticated;
 revoke all on public.audit_logs from anon, authenticated;
 
-grant select (id, role, full_name, email, student_number, active, must_change_password, created_at, updated_at) on public.profiles to authenticated;
+grant select (id, created_by, role, full_name, email, student_number, active, must_change_password, created_at, updated_at) on public.profiles to authenticated;
 grant select on public.sections to authenticated;
 grant insert (created_by, name, grade_level, school_year, active) on public.sections to authenticated;
 grant update (created_by, name, grade_level, school_year, active) on public.sections to authenticated;

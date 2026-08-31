@@ -8,7 +8,8 @@ const required = [
   "index.html", "admin.html", "teacher.html", "student.html",
   "assets/styles.css", "assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js", "assets/school-logo.png",
   "api/config.js", "api/admin/users.js", "api/student-login.js", "api/_lib/student-credentials.js",
-  "supabase/schema.sql", ".env.example", "vercel.json", "package.json", "README.md"
+  "api/teacher/students.js", "supabase/schema.sql", "supabase/teacher_student_ownership_migration.sql",
+  ".env.example", "vercel.json", "package.json", "README.md"
 ];
 const failures = [];
 
@@ -17,7 +18,7 @@ for (const relative of required) {
   catch { failures.push(`Missing required file: ${relative}`); }
 }
 
-for (const relative of ["assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js", "api/config.js", "api/admin/users.js", "api/student-login.js", "api/_lib/student-credentials.js"]) {
+for (const relative of ["assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js", "api/config.js", "api/admin/users.js", "api/teacher/students.js", "api/student-login.js", "api/_lib/student-credentials.js"]) {
   const checked = spawnSync(process.execPath, ["--check", path.join(root, relative)], { encoding: "utf8" });
   if (checked.status !== 0) failures.push(`JavaScript syntax failed: ${relative}\n${checked.stderr.trim()}`);
 }
@@ -54,6 +55,9 @@ if (!combined.includes("cdn.sheetjs.com/xlsx-0.20.3")) failures.push("The pinned
 if (combined.includes("last name") || combined.includes("Last Name")) failures.push("A last-name student login reference remains.");
 if (combined.includes("JNHS Ledger")) failures.push("The retired JNHS Ledger name remains.");
 if (runtimeText.join("\n").includes("event.currentTarget.reset")) failures.push("An async submit handler still resets the transient event.currentTarget.");
+if (!combined.includes('id="createStudentForm"') || !combined.includes('id="studentImportFile"')) failures.push("Teacher manual and XLSX student creation workflows are required.");
+if (combined.includes('id="accountRole"') || combined.includes('id="accountStudentNumber"')) failures.push("The administrator portal still exposes student creation fields.");
+if (!combined.includes('action: "create_teachers"') || !combined.includes('action: "create_students"')) failures.push("Separated administrator/teacher account APIs are missing.");
 
 const browserText = await Promise.all(["index.html", "admin.html", "teacher.html", "student.html", "assets/common.js", "assets/admin.js", "assets/teacher.js", "assets/student.js"].map(file => readFile(path.join(root, file), "utf8")));
 if (browserText.join("\n").includes("SUPABASE_SERVICE_ROLE_KEY") || browserText.join("\n").includes("STUDENT_PIN_SECRET")) failures.push("A server-only secret name appears in browser-delivered code.");

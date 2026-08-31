@@ -6,21 +6,22 @@ JNHS Grade Portal is a separated administrator, teacher, and student grade porta
 
 | Role | Sign-in | Can access | Cannot access |
 |---|---|---|---|
-| Administrator | Email + password | Create/reset/deactivate accounts, XLSX account import, printable credential slips, security log, authorized database oversight | Teacher classroom work is not exposed in the Admin Portal UI |
-| Teacher | School email + private password | Sections and subjects created by that teacher, students enrolled in those sections, and grades owned by that teacher | Other teachers' sections, subjects, enrollments, or grades |
+| Administrator | Email + password | Create/reset/deactivate teacher accounts, teacher XLSX import, printable teacher password slips, and the security log | Student creation and teacher classroom work are not exposed in the Admin Portal UI |
+| Teacher | School email + private password | Manually create students or import them from XLSX, issue student PINs, and manage sections, subjects, enrollments, and grades owned by that teacher | Other teachers' sections, subjects, enrollments, grades, or unassigned student lists |
 | Student | Student ID/LRN + generated 6-digit PIN | Only that student's published grades | Draft grades, another student's record, teacher tools, or account lists |
 
 Privacy does not depend on having separate HTML pages. Supabase Row Level Security (RLS) enforces these rules on every database request, even if someone tries to bypass the interface.
 
 ## Student credential design
 
-- The administrator creates a student individually or imports students from `.xlsx`.
+- A teacher creates a student manually or imports students from `.xlsx` into one of that teacher's sections.
+- If the Student ID already exists with the same name, the account is reused and enrolled rather than duplicated.
 - The server automatically generates a 6-digit PIN and displays it once for printing.
 - Only an HMAC-SHA-256 hash of the PIN is stored in the profile; the PIN itself is not stored.
 - Students are not forced to change the PIN.
 - Five failed attempts lock the account for 15 minutes. The database records failures atomically so simultaneous requests cannot bypass the counter.
 - A random internal Supabase password exists only to support authentication infrastructure. It is never shown or used by a student.
-- The administrator can generate a replacement PIN. The previous PIN stops working immediately.
+- The teacher who created the student can generate a replacement PIN. The previous PIN stops working immediately.
 
 Student PINs do not need to be globally different because the complete credential is **Student ID/LRN + PIN**. Each PIN is generated with a cryptographically secure random number generator.
 
@@ -30,10 +31,11 @@ Nothing is preloaded or hardcoded. Each teacher:
 
 1. Creates a section with grade level and school year.
 2. Creates a subject with code, name, and grade level.
-3. Combines one of their sections with one of their subjects.
-4. Enrolls an existing student account using the exact Student ID/LRN.
-5. Enters grades manually or imports an `.xlsx` gradebook.
-6. Publishes grades when students should be able to see them.
+3. Creates students manually or imports a student `.xlsx` list into a selected section.
+4. Enrolls an existing student account by exact Student ID/LRN when another teacher created it first.
+5. Combines one of their sections with one of their subjects.
+6. Enters grades manually or imports an `.xlsx` gradebook.
+7. Publishes grades when students should be able to see them.
 
 The section and subject grade levels must match. A teacher cannot pair records owned by another teacher.
 
@@ -44,7 +46,7 @@ The section and subject grade levels must match. A teacher cannot pair records o
 1. Create a new Supabase project.
 2. Open **SQL Editor**, paste the complete contents of `supabase/schema.sql`, and run it once.
 3. In **Authentication > Providers**, keep Email enabled for administrator and teacher login.
-4. Disable public user sign-ups in the Supabase authentication settings. Accounts must be created by the administrator workflow.
+4. Disable public user sign-ups in the Supabase authentication settings. Accounts must be created through the protected administrator or teacher workflows.
 5. In **Authentication > Users**, create the first administrator's email/password user.
 6. Return to SQL Editor and run the following with the same email:
 
@@ -53,6 +55,8 @@ select public.promote_user_to_admin('administrator@school.edu.ph');
 ```
 
 The initial unassigned user remains inactive until this promotion succeeds.
+
+When upgrading a database that already ran the earlier schema, run `supabase/teacher_student_ownership_migration.sql` once before deploying this version. Do not rerun the full schema for an upgrade.
 
 ### 2. Prepare the server secrets
 
@@ -115,12 +119,17 @@ Opening an HTML file directly with `file://` will not provide `/api/config`; use
 
 ## XLSX formats
 
-Account import accepts up to 500 rows and requires:
+Administrator teacher import accepts up to 500 rows and requires:
 
-| Role | Full Name | Email | Student ID |
-|---|---|---|---|
-| teacher | Required | Required | Blank |
-| student | Required | Blank | Required |
+| Full Name | Email |
+|---|---|
+| Required | Required |
+
+Teacher student import accepts up to 500 rows, requires the teacher to select a destination section, and uses:
+
+| Full Name | Student ID |
+|---|---|
+| Required | Required |
 
 Grade import accepts up to 2,000 rows and requires: `Student ID`, `Section`, `Subject`, `Quarter`, and `Grade`. `Status` is optional and defaults to `draft`. Format Student ID/LRN cells as **Text** in Excel when leading zeroes must be preserved.
 
@@ -131,7 +140,7 @@ The application intentionally supports `.xlsx` only; CSV import/export is not in
 - Test one administrator, two teachers, and two students in a separate Supabase test project.
 - Verify Teacher A cannot query or see Teacher B's section, subject, enrollment, or grade.
 - Verify a student sees only their own **published** grades and no drafts.
-- Verify five wrong PINs produce a 15-minute lock and an admin PIN reset clears the lock.
+- Verify five wrong PINs produce a 15-minute lock and the creating teacher's PIN reset clears the lock.
 - Print and distribute credential slips privately; clear them from the screen afterward.
 - Enable Supabase backups appropriate to the school's retention policy.
 - Configure Vercel Firewall/rate limiting for `/api/student-login` to reduce automated lockout abuse.
@@ -143,6 +152,6 @@ The application intentionally supports `.xlsx` only; CSV import/export is not in
 - Never edit RLS policies casually or use the service-role key in front-end code.
 - Deactivation and required teacher password changes are enforced by RLS, so an already-open session loses academic access immediately.
 - Losing `STUDENT_PIN_SECRET` makes existing student PINs unverifiable. Store it in an approved password manager and secure backup.
-- Changing `STUDENT_PIN_SECRET` requires the administrator to reset every student PIN.
+- Changing `STUDENT_PIN_SECRET` requires the teachers who created the students to reset every student PIN.
 - The security log records account creation, credential resets, activation changes, and student lockouts; it never stores generated passwords or PINs.
-- Teacher password recovery is administrator-assisted in this version. Student PIN recovery is always administrator-assisted.
+- Teacher password recovery is administrator-assisted. Student PIN recovery is handled by the teacher who created the account.

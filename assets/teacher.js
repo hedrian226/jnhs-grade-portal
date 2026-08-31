@@ -1,7 +1,7 @@
 import {
   $, $$, clean, normalize, el, setOptions, quarterLabel, formatGrade, formatDate,
   showToast, openDialog, closeDialog, bindDialogClosers, signInWithRole, restoreRole,
-  signOut, enforcePasswordChange, setCellLabel
+  signOut, callTeacherApi, enforcePasswordChange, setCellLabel
 } from "./common.js";
 
 let sessionContext;
@@ -11,6 +11,7 @@ let assignments = [];
 let enrollments = [];
 let grades = [];
 let pendingImport = [];
+let pendingStudentImport = [];
 
 function suggestedSchoolYear() {
   const now = new Date();
@@ -92,8 +93,11 @@ function renderClassSetup() {
 }
 
 function renderEnrollment() {
-  const currentSection = $("#enrollmentSection").value;
-  setOptions($("#enrollmentSection"), sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "Select your section", selected: currentSection });
+  for (const selector of ["#createStudentSection", "#enrollmentSection", "#studentImportSection"]) {
+    const select = $(selector);
+    const current = select.value;
+    setOptions(select, sections, { label: item => `${item.name} · ${item.school_year}`, placeholder: "Select your section", selected: current });
+  }
   const sectionId = $("#enrollmentSection").value;
   const visible = sectionId ? enrollments.filter(item => item.section_id === sectionId) : enrollments;
   const body = $("#enrollmentsBody"); body.replaceChildren();
@@ -101,7 +105,11 @@ function renderEnrollment() {
     const row = el("tr");
     const person = setCellLabel(el("td", { className: "person" }), "Student");
     person.append(el("strong", { text: enrollment.student?.full_name || "Student" }));
-    const action = setCellLabel(el("td"), "Action"); action.append(actionButton("Remove", "remove-enrollment", enrollment.id, true));
+    const action = setCellLabel(el("td"), "Action");
+    const wrap = el("div", { className: "row-actions" });
+    if (enrollment.student?.created_by === sessionContext.user.id) wrap.append(actionButton("Reset PIN", "reset-student-pin", enrollment.student.id));
+    wrap.append(actionButton("Remove", "remove-enrollment", enrollment.id, true));
+    action.append(wrap);
     row.append(person, setCellLabel(el("td", { text: enrollment.student?.student_number || "—" }), "Student ID"), setCellLabel(el("td", { text: enrollment.section?.name || "—" }), "Section"), setCellLabel(el("td", { text: enrollment.school_year }), "School year"), action);
     body.append(row);
   });
@@ -168,7 +176,7 @@ async function loadData() {
   grades = gradeResult.data || [];
   if (sections.length) {
     const enrollmentResult = await client.from("student_enrollments")
-      .select("id,student_id,section_id,school_year,active,student:profiles!student_enrollments_student_id_fkey(id,full_name,student_number),section:sections!student_enrollments_section_id_fkey(id,name,school_year)")
+      .select("id,student_id,section_id,school_year,active,student:profiles!student_enrollments_student_id_fkey(id,created_by,full_name,student_number),section:sections!student_enrollments_section_id_fkey(id,name,school_year)")
       .in("section_id", sections.map(item => item.id)).eq("active", true).order("created_at");
     if (enrollmentResult.error) throw enrollmentResult.error;
     enrollments = enrollmentResult.data || [];
@@ -226,6 +234,73 @@ async function submitAssignment(event) {
   finally { button.disabled = false; }
 }
 
+function renderStudentCredentials(credentials) {
+  const list = $("#studentCredentialList");
+  list.replaceChildren();
+  credentials.forEach(item => {
+    const row = el("div", { className: "credential-row" });
+    const heading = el("div", { className: "credential-heading" });
+    heading.append(el("div", { className: "credential-mini-logo", attrs: { "aria-hidden": "true" } }), el("div", { text: "Jaen National High School · Private student credential" }));
+    const person = el("div"); person.append(el("span", { text: `Student account · ${item.section || "Teacher section"}` }), el("strong", { text: item.fullName }));
+    const login = el("div"); login.append(el("span", { text: "Student ID / LRN" }), el("strong", { text: item.login }));
+    const secret = el("div"); secret.append(el("span", { text: "6-digit PIN" }), el("strong", { text: item.studentPin }));
+    const instruction = el("div", { className: "credential-instruction", text: `Sign in at ${window.location.origin}/student. Keep this slip private.` });
+    row.append(heading, person, login, secret, instruction);
+    list.append(row);
+  });
+  $("#studentCredentialCard").classList.toggle("hidden", credentials.length === 0);
+}
+
+function clearStudentCredentials() {
+  $("#studentCredentialList").replaceChildren();
+  $("#studentCredentialCard").classList.add("hidden");
+}
+
+function printStudentCredentials() {
+  document.body.classList.add("print-credentials");
+  window.print();
+}
+
+async function createStudents(students) {
+  const results = [];
+  for (let index = 0; index < students.length; index += 20) {
+    const batch = students.slice(index, index + 20);
+    try {
+      const result = await callTeacherApi({ action: "create_students", students: batch });
+      results.push(...(result.results || []));
+    } catch (error) {
+      results.push(...batch.map(item => ({ status: "failed", role: "student", fullName: item.fullName, error: `${error.message} Check your enrolled-student list before retrying.` })));
+    }
+  }
+  const created = results.filter(item => item.status === "created");
+  const enrolled = results.filter(item => item.status === "enrolled");
+  const failed = results.filter(item => item.status === "failed");
+  if (created.length) renderStudentCredentials(created);
+  await loadData();
+  const summary = `${created.length} created; ${enrolled.length} existing enrolled; ${failed.length} failed.`;
+  showToast(failed.length ? `${summary} ${failed[0].error}` : summary, failed.length ? "error" : "success");
+  return { created, enrolled, failed };
+}
+
+async function submitCreateStudent(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
+  const fullName = clean($("#createStudentName").value);
+  const studentNumber = clean($("#createStudentNumber").value);
+  const sectionId = $("#createStudentSection").value;
+  const errorNode = $("#createStudentError"); errorNode.textContent = "";
+  if (!sectionId) { errorNode.textContent = "Create and select a section first."; return; }
+  if (!fullName || fullName.includes("@")) { errorNode.textContent = "Enter the student’s name, not an email address."; return; }
+  if (!studentNumber) { errorNode.textContent = "Enter the Student ID/LRN."; return; }
+  button.disabled = true;
+  try {
+    const result = await createStudents([{ fullName, studentNumber, sectionId }]);
+    if (result.created.length || result.enrolled.length) form.reset();
+  } catch (error) { errorNode.textContent = error?.message || "The student could not be created."; }
+  finally { button.disabled = false; }
+}
+
 async function submitEnrollment(event) {
   event.preventDefault();
   const button = event.submitter;
@@ -245,6 +320,18 @@ async function submitEnrollment(event) {
 async function handleSetupAction(button) {
   const action = button.dataset.action;
   const id = button.dataset.id;
+  if (action === "reset-student-pin") {
+    const enrollment = enrollments.find(item => item.student_id === id);
+    if (!enrollment || !window.confirm(`Generate a new PIN for ${enrollment.student?.full_name || "this student"}?`)) return;
+    button.disabled = true;
+    try {
+      const result = await callTeacherApi({ action: "reset_student_pin", userId: id });
+      renderStudentCredentials([result.credential]);
+      showToast("A new student PIN was generated. Print or give the slip privately.");
+    } catch (error) { showToast(error?.message || "The PIN could not be reset.", "error"); }
+    finally { button.disabled = false; }
+    return;
+  }
   let table;
   if (action === "remove-section") {
     if (assignments.some(item => item.section_id === id)) { showToast("Remove the section’s class combinations first.", "error"); return; }
@@ -336,6 +423,85 @@ function createWorkbook(rows, sheetName, filename) {
   const worksheet = XLSX.utils.aoa_to_sheet(rows); worksheet["!cols"] = rows[0].map(() => ({ wch: 20 }));
   const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
   XLSX.writeFile(workbook, filename, { compression: true });
+}
+
+function downloadStudentTemplate() {
+  createWorkbook(
+    [["Full Name", "Student ID"], ["Juan Dela Cruz", "402-1187"]],
+    "Students",
+    "jnhs-student-import-template.xlsx"
+  );
+}
+
+async function parseStudentWorkbook(file) {
+  pendingStudentImport = [];
+  $("#studentImportError").textContent = "";
+  if (!file) return;
+  if (!$("#studentImportSection").value) { $("#studentImportError").textContent = "Select one of your sections before choosing the workbook."; return; }
+  if (file.name.split(".").pop().toLowerCase() !== "xlsx") { $("#studentImportError").textContent = "Choose an .xlsx workbook."; return; }
+  if (file.size > 5 * 1024 * 1024) { $("#studentImportError").textContent = "The workbook is larger than 5 MB."; return; }
+  try {
+    if (typeof XLSX === "undefined") throw new Error("Excel tools could not load.");
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", raw: false });
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: "", raw: false });
+    const headers = (rows[0] || []).map(normalizeHeader);
+    const index = aliases => headers.findIndex(header => aliases.includes(header));
+    const map = { fullName: index(["fullname", "name", "studentname"]), studentNumber: index(["studentid", "studentnumber", "lrn"]) };
+    if (map.fullName < 0 || map.studentNumber < 0) throw new Error("Full Name and Student ID columns are required.");
+    const seen = new Set();
+    pendingStudentImport = rows.slice(1).map((row, offset) => {
+      const fullName = clean(row[map.fullName]);
+      const studentNumber = clean(row[map.studentNumber]);
+      const errors = [];
+      if (!fullName) errors.push("Full Name is required");
+      if (fullName.includes("@")) errors.push("Full Name must be a person’s name, not an email");
+      if (!studentNumber) errors.push("Student ID is required");
+      const key = normalize(studentNumber);
+      if (key && seen.has(key)) errors.push("Duplicate Student ID in workbook");
+      if (key) seen.add(key);
+      return { rowNumber: offset + 2, fullName, studentNumber, errors };
+    }).filter(item => item.fullName || item.studentNumber);
+    if (pendingStudentImport.length > 500) throw new Error("Import up to 500 students per workbook.");
+    renderStudentImport();
+  } catch (error) { $("#studentImportError").textContent = error?.message || "The student workbook could not be read."; }
+}
+
+function renderStudentImport() {
+  const body = $("#studentImportBody"); body.replaceChildren();
+  pendingStudentImport.forEach(item => {
+    const row = el("tr");
+    row.append(
+      setCellLabel(el("td", { text: String(item.rowNumber) }), "Row"),
+      setCellLabel(el("td", { text: item.fullName || "—" }), "Name"),
+      setCellLabel(el("td", { text: item.studentNumber || "—" }), "Student ID"),
+      setCellLabel(el("td", { text: item.errors.length ? item.errors.join("; ") : "Ready" }), "Validation")
+    );
+    body.append(row);
+  });
+  const valid = pendingStudentImport.filter(item => item.errors.length === 0).length;
+  $("#studentImportPreview").classList.toggle("hidden", pendingStudentImport.length === 0);
+  $("#confirmStudentImport").disabled = valid === 0;
+}
+
+function resetStudentImport() {
+  pendingStudentImport = [];
+  $("#studentImportFile").value = "";
+  $("#studentImportPreview").classList.add("hidden");
+  $("#studentImportBody").replaceChildren();
+  $("#studentImportError").textContent = "";
+}
+
+async function confirmStudentImport() {
+  const sectionId = $("#studentImportSection").value;
+  const valid = pendingStudentImport.filter(item => item.errors.length === 0).map(item => ({ fullName: item.fullName, studentNumber: item.studentNumber, sectionId }));
+  if (!sectionId) { $("#studentImportError").textContent = "Select the destination section."; return; }
+  if (!valid.length) return;
+  const button = $("#confirmStudentImport"); button.disabled = true;
+  try {
+    const result = await createStudents(valid);
+    if (!result.failed.length) resetStudentImport();
+  } catch (error) { showToast(error?.message || "Students could not be imported.", "error"); }
+  finally { button.disabled = false; }
 }
 
 function exportGrades() {
@@ -437,8 +603,12 @@ async function initialize() {
   $("#sectionForm").addEventListener("submit", submitSection);
   $("#subjectForm").addEventListener("submit", submitSubject);
   $("#assignmentForm").addEventListener("submit", submitAssignment);
+  $("#createStudentForm").addEventListener("submit", submitCreateStudent);
   $("#enrollmentForm").addEventListener("submit", submitEnrollment);
   $("#enrollmentSection").addEventListener("change", renderEnrollment);
+  $("#clearStudentCredentials").addEventListener("click", clearStudentCredentials);
+  $("#printStudentCredentials").addEventListener("click", printStudentCredentials);
+  window.addEventListener("afterprint", () => document.body.classList.remove("print-credentials"));
   ["#sectionsBody", "#subjectsBody", "#assignmentsBody", "#enrollmentsBody"].forEach(selector => $(selector).addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleSetupAction(button); }));
   $("#openGradeDialog").addEventListener("click", () => openGradeForm());
   $("#gradeAssignment").addEventListener("change", () => populateGradeStudents());
@@ -446,6 +616,13 @@ async function initialize() {
   $("#gradesBody").addEventListener("click", event => { const button = event.target.closest("button[data-action]"); if (button) handleGradeAction(button); });
   ["#gradeSearch", "#gradeAssignmentFilter", "#gradeQuarterFilter", "#gradeStatusFilter"].forEach(selector => $(selector).addEventListener(selector === "#gradeSearch" ? "input" : "change", renderGrades));
   $("#exportGrades").addEventListener("click", exportGrades);
+  $("#downloadStudentTemplate").addEventListener("click", downloadStudentTemplate);
+  $("#studentImportFile").addEventListener("change", event => parseStudentWorkbook(event.target.files[0]));
+  $("#cancelStudentImport").addEventListener("click", resetStudentImport);
+  $("#confirmStudentImport").addEventListener("click", confirmStudentImport);
+  ["dragenter", "dragover"].forEach(type => $("#studentImportDropZone").addEventListener(type, event => { event.preventDefault(); $("#studentImportDropZone").classList.add("drag"); }));
+  ["dragleave", "drop"].forEach(type => $("#studentImportDropZone").addEventListener(type, event => { event.preventDefault(); $("#studentImportDropZone").classList.remove("drag"); }));
+  $("#studentImportDropZone").addEventListener("drop", event => parseStudentWorkbook(event.dataTransfer.files[0]));
   $("#downloadGradeTemplate").addEventListener("click", downloadGradeTemplate);
   $("#gradeImportFile").addEventListener("change", event => parseGradeWorkbook(event.target.files[0]));
   $("#cancelGradeImport").addEventListener("click", resetGradeImport);

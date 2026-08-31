@@ -323,10 +323,15 @@ dialog::backdrop { background:rgba(11,31,58,.56); backdrop-filter:blur(3px); }
   .credentials { border:0; }
   body.print-credentials * { visibility:hidden !important; }
   body.print-credentials #credentialCard,
-  body.print-credentials #credentialCard * { visibility:visible !important; }
-  body.print-credentials #credentialCard { position:absolute; inset:0; width:100%; }
+  body.print-credentials #credentialCard *,
+  body.print-credentials #studentCredentialCard,
+  body.print-credentials #studentCredentialCard * { visibility:visible !important; }
+  body.print-credentials #credentialCard,
+  body.print-credentials #studentCredentialCard { position:absolute; inset:0; width:100%; }
   body.print-credentials #printCredentials,
-  body.print-credentials #clearCredentials { display:none !important; }
+  body.print-credentials #clearCredentials,
+  body.print-credentials #printStudentCredentials,
+  body.print-credentials #clearStudentCredentials { display:none !important; }
   body.print-credentials .credential-row { break-inside:avoid; page-break-inside:avoid; }
 }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition:none !important; } }

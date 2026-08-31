@@ -13,7 +13,7 @@ export default async function handler(request, response) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const pinSecret = process.env.STUDENT_PIN_SECRET;
   if (!url || !serviceKey || !pinSecret || pinSecret.length < 32) return response.status(503).json({ error: "Student login is not configured." });
-  const studentNumber = clean(request.body?.studentNumber);
+  const studentNumber = clean(request.body?.studentNumber).toUpperCase();
   const pin = clean(request.body?.pin);
   if (!studentNumber || studentNumber.length > 64 || !/^\d{6}$/.test(pin)) return response.status(400).json({ error: "Enter the Student ID/LRN and 6-digit PIN." });
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });

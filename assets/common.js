@@ -153,6 +153,20 @@ export async function callAdminApi(payload) {
   return result;
 }
 
+export async function callTeacherApi(payload) {
+  const client = await getSupabase();
+  const { data: { session } } = await client.auth.getSession();
+  if (!session?.access_token) throw new Error("Your session expired. Sign in again.");
+  const response = await fetch("/api/teacher/students", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "The teacher request failed.");
+  return result;
+}
+
 export async function enforcePasswordChange(profile) {
   if (!profile?.must_change_password) return;
   const dialog = $("#passwordChangeDialog");

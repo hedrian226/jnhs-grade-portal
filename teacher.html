@@ -14,7 +14,7 @@
   <main id="teacherAuth" class="auth-layout">
     <section class="auth-story" aria-labelledby="teacherAuthTitle">
       <div class="brand-lockup"><div class="brand-logo" aria-hidden="true"></div><div class="brand-copy"><strong>JNHS Grade Portal</strong><span>Teacher portal</span></div></div>
-      <div class="story-copy"><p class="eyebrow">Your classes, your workspace</p><h1 id="teacherAuthTitle">Create and manage only what belongs to you.</h1><p>Build your sections and subjects, enroll students, validate Excel records and publish grades securely.</p></div>
+      <div class="story-copy"><p class="eyebrow">Your classes, your workspace</p><h1 id="teacherAuthTitle">Create and manage only what belongs to you.</h1><p>Build your sections and subjects, create student accounts, validate Excel records and publish grades securely.</p></div>
       <div class="auth-foot">Jaen National High School · Teacher access</div>
     </section>
     <section class="auth-main" aria-labelledby="teacherLoginHeading">
@@ -47,7 +47,7 @@
           <button class="nav-btn" type="button" data-view="gradebook">Gradebook</button>
           <button class="nav-btn" type="button" data-view="import">XLSX Import</button>
         </nav>
-        <div class="sidebar-note"><strong>Your data only</strong><br>Database rules limit this portal to sections, subjects, students and grades owned by your teacher account.</div>
+        <div class="sidebar-note"><strong>Your data only</strong><br>Create students inside your sections. Database rules prevent access to another teacher’s class data.</div>
       </aside>
 
       <main class="content">
@@ -61,7 +61,7 @@
           </div>
           <div class="grid-2">
             <article class="card"><div class="card-head"><h2>My class combinations</h2></div><div id="dashboardAssignments" class="card-body assignment-summary"></div></article>
-            <article class="card"><div class="card-head"><h2>Getting started</h2></div><div class="card-body assignment-summary"><div class="assignment-item"><strong>1. Create a section</strong><span>Add the class name, grade level and school year.</span></div><div class="assignment-item"><strong>2. Create a subject</strong><span>Add the subjects you personally teach.</span></div><div class="assignment-item"><strong>3. Combine and enroll</strong><span>Pair the section and subject, then add students by Student ID.</span></div></div></article>
+            <article class="card"><div class="card-head"><h2>Getting started</h2></div><div class="card-body assignment-summary"><div class="assignment-item"><strong>1. Create a section</strong><span>Add the class name, grade level and school year.</span></div><div class="assignment-item"><strong>2. Create a subject</strong><span>Add the subjects you personally teach.</span></div><div class="assignment-item"><strong>3. Create students</strong><span>Add students manually or import an XLSX list into your section.</span></div><div class="assignment-item"><strong>4. Combine and grade</strong><span>Pair the section and subject, then record and publish grades.</span></div></div></article>
           </div>
         </section>
 
@@ -105,12 +105,35 @@
         </section>
 
         <section class="view" data-page="enrollment">
-          <div class="page-head"><div><h1>Students in my sections</h1><p>Enroll an existing student account using the exact Student ID/LRN.</p></div></div>
+          <div class="page-head"><div><h1>Students in my sections</h1><p>Create students manually, enroll an existing Student ID, reset PINs you issued, and print private credentials.</p></div></div>
           <div class="grid-2">
-            <article class="card"><div class="card-head"><h2>Enroll student</h2></div><form id="enrollmentForm" class="card-body form-stack" novalidate><div class="field"><label for="enrollmentSection">My section</label><select id="enrollmentSection" required></select></div><div class="field"><label for="enrollmentStudentNumber">Student ID / LRN</label><input class="input" id="enrollmentStudentNumber" maxlength="64" autocomplete="off" required><small>The administrator must create the student account first.</small></div><p class="form-error" id="enrollmentError" role="alert"></p><button class="btn btn-primary" type="submit">Enroll student</button></form></article>
-            <article class="card"><div class="card-head"><h2>Enrollment guidance</h2></div><div class="card-body assignment-summary"><div class="assignment-item"><strong>Exact lookup only</strong><span>The system does not expose a public list of all students. Enter the exact Student ID.</span></div><div class="assignment-item"><strong>Section ownership</strong><span>You can enroll students only into sections created by your account.</span></div><div class="assignment-item"><strong>Safe removal</strong><span>Removing enrollment does not delete the student’s account.</span></div></div></article>
+            <article class="card">
+              <div class="card-head"><h2>Create student manually</h2></div>
+              <form id="createStudentForm" class="card-body form-stack" novalidate>
+                <div class="field"><label for="createStudentSection">My section</label><select id="createStudentSection" required></select><small>The new account is enrolled into this section automatically.</small></div>
+                <div class="field"><label for="createStudentName">Student’s full name</label><input class="input" id="createStudentName" maxlength="120" autocomplete="off" required></div>
+                <div class="field"><label for="createStudentNumber">Student ID / LRN</label><input class="input" id="createStudentNumber" maxlength="64" autocomplete="off" required></div>
+                <p class="form-error" id="createStudentError" role="alert" aria-live="polite"></p>
+                <button class="btn btn-primary" type="submit">Create student and PIN</button>
+              </form>
+            </article>
+            <article class="card">
+              <div class="card-head"><h2>Enroll an existing student</h2></div>
+              <form id="enrollmentForm" class="card-body form-stack" novalidate>
+                <div class="field"><label for="enrollmentSection">My section</label><select id="enrollmentSection" required></select></div>
+                <div class="field"><label for="enrollmentStudentNumber">Existing Student ID / LRN</label><input class="input" id="enrollmentStudentNumber" maxlength="64" autocomplete="off" required><small>Use this when another teacher already created the student account.</small></div>
+                <p class="form-error" id="enrollmentError" role="alert"></p>
+                <button class="btn btn-secondary" type="submit">Enroll existing student</button>
+              </form>
+            </article>
           </div>
-          <article class="card" style="margin-top:18px"><div class="card-head"><h2 id="enrollmentTableTitle">Enrolled students</h2></div><div class="table-wrap responsive-table"><table><thead><tr><th>Student</th><th>Student ID</th><th>Section</th><th>School year</th><th>Action</th></tr></thead><tbody id="enrollmentsBody"></tbody></table></div><div id="enrollmentsEmpty" class="empty"><strong>No students enrolled</strong><span>Choose a section and enroll a student above.</span></div></article>
+
+          <article id="studentCredentialCard" class="card credentials hidden" style="margin-top:18px">
+            <div class="card-head"><h2>Student credential slips</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="clearStudentCredentials">Clear</button><button class="btn btn-primary btn-small" type="button" id="printStudentCredentials">Print slips</button></div></div>
+            <div class="card-body"><p class="section-note">Give each Student ID and PIN privately. PINs are displayed only when created or reset.</p><div id="studentCredentialList" class="credentials-list"></div></div>
+          </article>
+
+          <article class="card" style="margin-top:18px"><div class="card-head"><h2 id="enrollmentTableTitle">Enrolled students</h2></div><div class="table-wrap responsive-table"><table><thead><tr><th>Student</th><th>Student ID</th><th>Section</th><th>School year</th><th>Actions</th></tr></thead><tbody id="enrollmentsBody"></tbody></table></div><div id="enrollmentsEmpty" class="empty"><strong>No students enrolled</strong><span>Create a student manually, import an XLSX list, or enroll an existing Student ID.</span></div></article>
         </section>
 
         <section class="view" data-page="gradebook">
@@ -123,9 +146,24 @@
         </section>
 
         <section class="view" data-page="import">
-          <div class="page-head"><div><h1>Import grades from Excel</h1><p>Rows are accepted only when the section, subject and student belong to your account.</p></div><div class="actions"><button class="btn btn-secondary" type="button" id="downloadGradeTemplate">Download XLSX template</button></div></div>
-          <article class="card"><div class="card-body"><label class="drop-zone" id="gradeDropZone" for="gradeImportFile"><span><strong>Choose an XLSX workbook</strong>Student ID, Section, Subject, Quarter, Grade and Status<br><br><span class="btn btn-primary">Choose file</span></span></label><input class="hidden" type="file" id="gradeImportFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><p class="form-error" id="gradeImportError" role="alert"></p></div></article>
-          <article id="gradeImportPreview" class="card hidden" style="margin-top:18px"><div class="card-head"><h2>Import validation</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="cancelGradeImport">Cancel</button><button class="btn btn-primary btn-small" type="button" id="confirmGradeImport">Import valid rows</button></div></div><div class="table-wrap responsive-table"><table><thead><tr><th>Row</th><th>Student</th><th>Class</th><th>Grade</th><th>Validation</th></tr></thead><tbody id="gradeImportBody"></tbody></table></div></article>
+          <div class="page-head"><div><h1>XLSX imports</h1><p>Import student accounts into one of your sections or import grades for your existing classes.</p></div></div>
+
+          <article class="card">
+            <div class="card-head"><h2>Import students</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="downloadStudentTemplate">Download student template</button></div></div>
+            <div class="card-body form-stack">
+              <div class="field"><label for="studentImportSection">Destination section</label><select id="studentImportSection" required></select><small>Every valid row will be enrolled into this teacher-owned section.</small></div>
+              <label class="drop-zone" id="studentImportDropZone" for="studentImportFile"><span><strong>Choose a student XLSX workbook</strong>Required columns: Full Name and Student ID<br><br><span class="btn btn-primary">Choose file</span></span></label>
+              <input class="hidden" type="file" id="studentImportFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+              <p class="form-error" id="studentImportError" role="alert"></p>
+            </div>
+          </article>
+          <article id="studentImportPreview" class="card hidden" style="margin-top:18px"><div class="card-head"><h2>Student import validation</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="cancelStudentImport">Cancel</button><button class="btn btn-primary btn-small" type="button" id="confirmStudentImport">Create and enroll students</button></div></div><div class="table-wrap responsive-table"><table><thead><tr><th>Row</th><th>Name</th><th>Student ID</th><th>Validation</th></tr></thead><tbody id="studentImportBody"></tbody></table></div></article>
+
+          <article class="card" style="margin-top:18px">
+            <div class="card-head"><h2>Import grades</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="downloadGradeTemplate">Download grade template</button></div></div>
+            <div class="card-body"><label class="drop-zone" id="gradeDropZone" for="gradeImportFile"><span><strong>Choose a grade XLSX workbook</strong>Student ID, Section, Subject, Quarter, Grade and Status<br><br><span class="btn btn-primary">Choose file</span></span></label><input class="hidden" type="file" id="gradeImportFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><p class="form-error" id="gradeImportError" role="alert"></p></div>
+          </article>
+          <article id="gradeImportPreview" class="card hidden" style="margin-top:18px"><div class="card-head"><h2>Grade import validation</h2><div class="actions"><button class="btn btn-secondary btn-small" type="button" id="cancelGradeImport">Cancel</button><button class="btn btn-primary btn-small" type="button" id="confirmGradeImport">Import valid rows</button></div></div><div class="table-wrap responsive-table"><table><thead><tr><th>Row</th><th>Student</th><th>Class</th><th>Grade</th><th>Validation</th></tr></thead><tbody id="gradeImportBody"></tbody></table></div></article>
         </section>
       </main>
     </div>

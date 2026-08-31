@@ -1,0 +1,140 @@
+import crypto from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { generateStudentPin, studentAccessHash, studentAuthEmail } from "../_lib/student-credentials.js";
+
+export const config = { maxDuration: 60 };
+
+function clean(value) { return String(value ?? "").trim(); }
+function normalize(value) { return clean(value).toLocaleLowerCase(); }
+function internalStudentPassword() {
+  return `${crypto.randomBytes(24).toString("base64url")}!Aa1`;
+}
+
+async function verifyTeacher(admin, request) {
+  const authorization = request.headers.authorization || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token) throw Object.assign(new Error("Teacher authentication is required."), { status: 401 });
+  const { data: { user }, error: userError } = await admin.auth.getUser(token);
+  if (userError || !user) throw Object.assign(new Error("The teacher session is invalid or expired."), { status: 401 });
+  const { data: profile, error: profileError } = await admin.from("profiles").select("id,role,active,must_change_password,full_name").eq("id", user.id).single();
+  if (profileError || profile?.role !== "teacher" || !profile.active || profile.must_change_password) throw Object.assign(new Error("Active teacher access is required."), { status: 403 });
+  return profile;
+}
+
+async function ownedSection(admin, teacherId, sectionId) {
+  const { data, error } = await admin.from("sections").select("id,name,school_year").eq("id", sectionId).eq("created_by", teacherId).eq("active", true).maybeSingle();
+  if (error || !data) throw new Error("Select an active section created by your teacher account.");
+  return data;
+}
+
+async function logEvent(admin, actor, action, entityId, details) {
+  await admin.from("audit_logs").insert({ actor_id: actor.id, action, entity_type: "profile", entity_id: entityId, details });
+}
+
+async function enroll(admin, actor, student, section) {
+  const { error } = await admin.from("student_enrollments").upsert({
+    student_id: student.id,
+    section_id: section.id,
+    school_year: section.school_year,
+    created_by: actor.id,
+    active: true
+  }, { onConflict: "student_id,section_id,school_year" });
+  if (error) throw error;
+}
+
+async function createOrEnrollStudent(admin, actor, input, pinSecret) {
+  const fullName = clean(input.fullName);
+  const studentNumber = clean(input.studentNumber).toUpperCase();
+  const sectionId = clean(input.sectionId);
+  if (!fullName || fullName.includes("@") || fullName.length > 120) throw new Error("Enter the student’s full name, not an email address.");
+  if (!studentNumber || studentNumber.length > 64) throw new Error("Student ID/LRN is required and must be 64 characters or fewer.");
+  if (!sectionId) throw new Error("Choose a section for this student.");
+  const section = await ownedSection(admin, actor.id, sectionId);
+
+  const { data: existing, error: existingError } = await admin.from("profiles")
+    .select("id,role,full_name,student_number,active,created_by")
+    .eq("student_number", studentNumber)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (existing) {
+    if (existing.role !== "student" || !existing.active) throw new Error("This Student ID/LRN is unavailable. Contact the administrator.");
+    if (normalize(existing.full_name) !== normalize(fullName)) throw new Error("This Student ID/LRN already belongs to a different student name.");
+    await enroll(admin, actor, existing, section);
+    await logEvent(admin, actor, "existing_student_enrolled", existing.id, { student_number: studentNumber, section: section.name, school_year: section.school_year });
+    return { status: "enrolled", id: existing.id, role: "student", fullName: existing.full_name, login: existing.student_number, section: section.name };
+  }
+
+  const authEmail = studentAuthEmail(studentNumber);
+  const generatedPin = generateStudentPin();
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
+    email: authEmail,
+    password: internalStudentPassword(),
+    email_confirm: true,
+    app_metadata: { role: "student" },
+    user_metadata: { full_name: fullName, student_number: studentNumber }
+  });
+  if (createError || !created.user) throw new Error(createError?.message || "Student authentication account creation failed.");
+  try {
+    const student = { id: created.user.id, full_name: fullName, student_number: studentNumber };
+    const { error: profileError } = await admin.from("profiles").upsert({
+      id: student.id,
+      created_by: actor.id,
+      role: "student",
+      full_name: fullName,
+      email: null,
+      student_number: studentNumber,
+      student_access_hash: studentAccessHash(studentNumber, generatedPin, pinSecret),
+      active: true,
+      must_change_password: false,
+      failed_login_attempts: 0,
+      locked_until: null
+    }, { onConflict: "id" });
+    if (profileError) throw profileError;
+    await enroll(admin, actor, student, section);
+    await logEvent(admin, actor, "student_account_created", student.id, { role: "student", name: fullName, login: studentNumber, section: section.name, school_year: section.school_year });
+    return { status: "created", id: student.id, role: "student", fullName, login: studentNumber, studentPin: generatedPin, section: section.name };
+  } catch (error) {
+    await admin.auth.admin.deleteUser(created.user.id);
+    throw error;
+  }
+}
+
+export default async function handler(request, response) {
+  response.setHeader("Cache-Control", "no-store, max-age=0");
+  if (request.method !== "POST") return response.status(405).json({ error: "Method not allowed." });
+  const url = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const pinSecret = process.env.STUDENT_PIN_SECRET;
+  if (!url || !serviceKey || !pinSecret || pinSecret.length < 32) return response.status(503).json({ error: "Student account security is not configured." });
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  try {
+    const actor = await verifyTeacher(admin, request);
+    const action = clean(request.body?.action);
+    if (action === "create_students") {
+      const students = Array.isArray(request.body?.students) ? request.body.students : [];
+      if (!students.length) return response.status(400).json({ error: "At least one student is required." });
+      if (students.length > 25) return response.status(400).json({ error: "Create no more than 25 students per request." });
+      const results = [];
+      for (const input of students) {
+        try { results.push(await createOrEnrollStudent(admin, actor, input, pinSecret)); }
+        catch (error) { results.push({ status: "failed", role: "student", fullName: clean(input.fullName), error: error.message }); }
+      }
+      return response.status(200).json({ results });
+    }
+    if (action === "reset_student_pin") {
+      const userId = clean(request.body?.userId);
+      if (!userId) return response.status(400).json({ error: "Student account is required." });
+      const { data: target, error: targetError } = await admin.from("profiles").select("id,role,full_name,student_number,active,created_by").eq("id", userId).eq("role", "student").maybeSingle();
+      if (targetError || !target || !target.active) return response.status(404).json({ error: "The active student account was not found." });
+      if (target.created_by !== actor.id) return response.status(403).json({ error: "Only the teacher who created this student account can reset its PIN." });
+      const generatedPin = generateStudentPin();
+      const { error } = await admin.from("profiles").update({ student_access_hash: studentAccessHash(target.student_number, generatedPin, pinSecret), failed_login_attempts: 0, locked_until: null }).eq("id", target.id);
+      if (error) throw error;
+      await logEvent(admin, actor, "student_pin_reset", target.id, { login: target.student_number });
+      return response.status(200).json({ credential: { status: "created", id: target.id, role: "student", fullName: target.full_name, login: target.student_number, studentPin: generatedPin } });
+    }
+    return response.status(400).json({ error: "Unsupported teacher action." });
+  } catch (error) {
+    return response.status(error.status || 500).json({ error: error.message || "Teacher request failed." });
+  }
+}
